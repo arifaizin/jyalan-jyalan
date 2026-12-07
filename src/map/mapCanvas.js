@@ -139,6 +139,7 @@ export class FlightyMapCanvas {
     this.center = { lat: 15.0, lng: 112.0 };
     this.zoom = 2.6;
     this.tileLayerEnabled = false;
+    this.tileStyle = 'dark_all';
     this._tileCache = new Map();
 
     // Trip & playback state
@@ -753,8 +754,19 @@ export class FlightyMapCanvas {
       entry.img = null;
     };
 
-    const sub = ['a', 'b', 'c', 'd'][(x + y) % 4];
-    img.src = `https://${sub}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`;
+    const isLocalStatic =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1');
+
+    if (!isLocalStatic) {
+      img.src = `/api/tiles/${this.tileStyle}/${z}/${x}/${y}`;
+    } else {
+      const sub = ['a', 'b', 'c', 'd'][(x + y) % 4];
+      const cartoPath =
+        this.tileStyle === 'voyager' ? 'rastertiles/voyager' : 'dark_all';
+      img.src = `https://${sub}.basemaps.cartocdn.com/${cartoPath}/${z}/${x}/${y}.png`;
+    }
     return entry;
   }
 
