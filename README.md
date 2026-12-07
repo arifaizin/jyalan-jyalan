@@ -1,0 +1,70 @@
+# Jyalan-Jyalan — Flighty-Inspired Multi-Modal Trip & Location History PWA
+
+**Jyalan-Jyalan** is a dark-cockpit Progressive Web App (PWA) inspired by Flighty that transforms **Google Location History / Google Maps Timeline exports** (and custom GPS routes) into smooth, animated multi-modal journeys across planes, trains, subways, buses, cars, motorcycles, ferries, bicycles, and walking segments.
+
+> **Ringkasan (Bahasa Indonesia):** Jyalan-Jyalan adalah aplikasi web progresif (PWA) bertema kokpit gelap ala Flighty untuk memvisualisasikan dan mengedit riwayat perjalanan dari Google Location History / Google Maps Timeline secara interaktif—lengkap dengan deteksi otomatis jenis kendaraan, animasi rute geodesik pesawat & rute darat, dukungan peta vektor 100% offline, serta editor leg dan waypoint yang tersimpan otomatis di browser.
+
+---
+
+## Key Features
+
+- **100% Offline-Ready Vector Map + Optional Dark Raster Tiles:** Built-in offline world coastlines & major cities canvas renderer (`#070B14` cockpit theme) with optional online CartoDB Dark Matter tile overlay that degrades gracefully when offline.
+- **Multi-Format Google Location History Parser:**
+  - Google Takeout **Semantic Location History** (`timelineObjects[]` with `activitySegment` & `placeVisit`)
+  - Google Maps **On-Device Timeline JSON** (`semanticSegments[]` with `activity` & `timelinePath`)
+  - Google Takeout **`Records.json`** (`locations[]` raw GPS points segmented automatically by time gaps and speed/activity changes)
+  - Re-importable **Jyalan-Jyalan JSON**, plus basic **GeoJSON** & **GPX** support
+- **Automatic Vehicle Classification & Manual Override:** Classifies `plane`, `train`, `subway`, `bus`, `car`, `motorcycle`, `ferry`, `bicycle`, and `walk` from Google activity tags and kinematic speed/distance heuristics—while letting you override any leg in one click.
+- **Flighty-Style Playback & Telemetry HUD:** Smooth `requestAnimationFrame` animation with geodesic great-circle flight arcs, rotated vector vehicle icons, progressive trails, playback speeds (`0.5x` to `60x`), trip-wide color-coded scrubber, and live speed/distance/ETA telemetry.
+- **Interactive Route & Leg Editor:** Edit titles, origin/destination names, timestamps, notes, vehicle type; drag waypoints directly on the map or click to add/delete waypoints; split or merge legs; undo edits; and persist all changes locally (`localStorage`).
+- **Passport Stats & JSON Export:** View distance and duration breakdowns per vehicle mode, longest leg, fastest segment, and export edited trips as portable JSON.
+
+---
+
+## Running Locally
+
+Because ES modules and Service Workers require HTTP(S) (or `localhost`), serve the project directory with any static file server—zero build step or npm install required:
+
+```bash
+# Python 3
+python -m http.server 8080
+```
+
+Then open:
+
+```text
+http://localhost:8080/
+```
+
+*(Alternative: `npx serve .` or VS Code Live Server.)*
+
+---
+
+## Installing as a PWA
+
+1. Open `http://localhost:8080/` (or an HTTPS deployment) in **Chrome**, **Edge**, or **Brave** (or Safari on iOS/macOS).
+2. Click the **"Install PWA"** button in the Jyalan-Jyalan header bar (when prompted by `beforeinstallprompt`), or use the browser's **"Install app" / "Add to Home Screen"** menu option.
+3. Once installed, Jyalan-Jyalan launches in standalone cockpit mode and works fully offline using its Service Worker (`./sw.js`) and built-in vector coastlines.
+
+---
+
+## Exporting Google Location History / Google Maps Timeline JSON
+
+1. **Google Maps On-Device Timeline (Android / iOS — Recommended):**
+   - Open **Google Maps** → tap your profile icon → **Your Timeline**.
+   - Open **Settings / Location & privacy settings** → **Export Timeline data** (Android) or **Export Timeline** to save your `Timeline.json` (`semanticSegments[]`).
+2. **Google Takeout (Legacy Semantic Location History / `Records.json`):**
+   - Go to [takeout.google.com](https://takeout.google.com), select **Location History (Timeline)**, and export as **JSON**.
+   - Inside the archive, import either monthly files under `Semantic Location History/YYYY/YYYY_MONTH.json` or `Records.json`.
+3. In Jyalan-Jyalan, click **Import Google Export** (or drag and drop the `.json` file into the modal) to parse and animate your trips—or click **Load Sample Takeout JSON** to try an instant built-in demo.
+
+---
+
+## Editing Vehicles & Waypoints
+
+- **Change Vehicle Type:** Select any leg in the Timeline drawer and click one of the 9 quick-edit vehicle pills (`Plane`, `Train`, `Subway`, `Bus`, `Car`, `Motorcycle`, `Ferry`, `Bicycle`, `Walk`). The route styling (geodesic arc vs ground path) and animated marker update immediately.
+- **Edit Waypoints on Map:** Open a leg in the **Leg Editor** and toggle **Edit Route on Map**.
+  - **Drag** any waypoint handle directly on the map canvas to reshape the route.
+  - Enable **Add Point Mode** and click anywhere on the map to append a waypoint.
+  - Remove individual waypoints from the waypoint list, or use **Split Leg**, **Merge Next**, **Add Leg**, **Delete Leg**, and **Undo**.
+- All edits are automatically saved to browser storage (`localStorage`) and can be backed up via **Export JSON**.

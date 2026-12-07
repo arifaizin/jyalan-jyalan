@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <radialGradient id="bgGrad512" cx="35%" cy="28%" r="80%">
+      <stop offset="0%" stop-color="#132240" />
+      <stop offset="55%" stop-color="#0A1120" />
+      <stop offset="100%" stop-color="#070B14" />
+    </radialGradient>
+    <linearGradient id="arcGrad512" x1="96" y1="376" x2="416" y2="132" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.2" />
+      <stop offset="45%" stop-color="#38BDF8" stop-opacity="0.98" />
+      <stop offset="100%" stop-color="#A78BFA" stop-opacity="0.98" />
+    </linearGradient>
+    <linearGradient id="planeGrad512" x1="-48" y1="-48" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <filter id="glow512" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="9" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- App Icon Base -->
+  <rect x="12" y="12" width="488" height="488" rx="112" fill="url(#bgGrad512)" />
+  <rect x="13" y="13" width="486" height="486" rx="111" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="3" />
+
+  <!-- Subtle Radar / Globe Rings -->
+  <circle cx="256" cy="256" r="172" stroke="#38BDF8" stroke-opacity="0.1" stroke-width="2" stroke-dasharray="8 12" />
+  <circle cx="256" cy="256" r="114" stroke="#94A3B8" stroke-opacity="0.08" stroke-width="2" />
+  <path d="M84 256 H428 M256 84 V428" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="2" />
+
+  <!-- Dashed Future Geodesic Arc -->
+  <path d="M100 372 Q256 112 412 144" stroke="#A78BFA" stroke-opacity="0.34" stroke-width="6" stroke-dasharray="10 14" stroke-linecap="round" />
+
+  <!-- Active Glowing Flight Arc -->
+  <path d="M100 372 Q196 214 316 160" stroke="url(#arcGrad512)" stroke-width="10" stroke-linecap="round" filter="url(#glow512)" />
+
+  <!-- Origin & Destination Beacons -->
+  <circle cx="100" cy="372" r="18" fill="#38BDF8" fill-opacity="0.22" />
+  <circle cx="100" cy="372" r="9" fill="#38BDF8" />
+  <circle cx="412" cy="144" r="16" fill="#A78BFA" fill-opacity="0.25" />
+  <circle cx="412" cy="144" r="8" fill="#A78BFA" />
+
+  <!-- Swept-Wing Aircraft along tangent -->
+  <g transform="translate(316, 160) rotate(64)" filter="url(#glow512)">
+    <path d="M0 -48 L8.5 -16 L46 10 L46 20 L8.5 8.5 L7 32 L20 41 L20 48 L0 42 L-20 48 L-20 41 L-7 32 L-8.5 8.5 L-46 20 L-46 10 L-8.5 -16 Z" fill="url(#planeGrad512)" />
+  </g>
+</svg>
