@@ -32,10 +32,19 @@ export default async (req, context) => {
     ? `${baseUrl}?key=${encodeURIComponent(apiKey)}`
     : baseUrl;
 
+  const fetchHeaders = {
+    Accept: 'image/png,image/*;q=0.8',
+    'User-Agent': 'Jyalan-Jyalan-PWA/1.0',
+    Referer: req.headers.get('referer') || 'https://jyalan-jyalan.netlify.app/',
+  };
+
   try {
-    const upstream = await fetch(targetUrl, {
-      headers: { Accept: 'image/png,image/*;q=0.8' },
-    });
+    let upstream = await fetch(targetUrl, { headers: fetchHeaders });
+
+    // If provider rejects ?key= (e.g. public CARTO raster CDN returning 401/403), fall back to keyless raster tile
+    if (apiKey && (upstream.status === 401 || upstream.status === 403)) {
+      upstream = await fetch(baseUrl, { headers: fetchHeaders });
+    }
 
     if (!upstream.ok) {
       return new Response('Tile upstream error', { status: upstream.status });

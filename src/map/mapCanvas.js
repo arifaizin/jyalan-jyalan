@@ -741,6 +741,11 @@ export class FlightyMapCanvas {
     const entry = { status: 'loading', img: null };
     this._tileCache.set(key, entry);
 
+    const sub = ['a', 'b', 'c', 'd'][(x + y) % 4];
+    const cartoPath =
+      this.tileStyle === 'voyager' ? 'rastertiles/voyager' : 'dark_all';
+    const directUrl = `https://${sub}.basemaps.cartocdn.com/${cartoPath}/${z}/${x}/${y}.png`;
+
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -750,6 +755,11 @@ export class FlightyMapCanvas {
       this.requestRender();
     };
     img.onerror = () => {
+      if (!img.dataset.fallbackUsed && img.src !== directUrl) {
+        img.dataset.fallbackUsed = '1';
+        img.src = directUrl;
+        return;
+      }
       entry.status = 'error';
       entry.img = null;
     };
@@ -759,14 +769,9 @@ export class FlightyMapCanvas {
       (window.location.hostname === 'localhost' ||
         window.location.hostname === '127.0.0.1');
 
-    if (!isLocalStatic) {
-      img.src = `/api/tiles/${this.tileStyle}/${z}/${x}/${y}`;
-    } else {
-      const sub = ['a', 'b', 'c', 'd'][(x + y) % 4];
-      const cartoPath =
-        this.tileStyle === 'voyager' ? 'rastertiles/voyager' : 'dark_all';
-      img.src = `https://${sub}.basemaps.cartocdn.com/${cartoPath}/${z}/${x}/${y}.png`;
-    }
+    img.src = isLocalStatic
+      ? directUrl
+      : `/api/tiles/${this.tileStyle}/${z}/${x}/${y}`;
     return entry;
   }
 

@@ -174,7 +174,7 @@ export function createTripStore() {
       currentLegId: null,
       autoPlayNext: true,
       followCamera: true,
-      tilesEnabled: false
+      tilesEnabled: true
     },
     editMode: {
       enabled: false,
