@@ -1202,3 +1202,290 @@ body {
     background: rgba(148, 163, 184, 0.4);
   }
 }
+
+/* =========================================================
+   Export Video & QRIS Payment Modal
+   ========================================================= */
+.export-modal-host.hidden {
+  display: none;
+}
+
+.export-modal-host .modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(3, 6, 14, 0.78);
+  backdrop-filter: blur(10px);
+}
+
+.export-modal-card {
+  width: min(560px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+  border-radius: 18px;
+  background: rgba(12, 18, 32, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  color: #f8fafc;
+}
+
+.export-modal-card .modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.export-modal-card .modal-header h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.export-modal-card .modal-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+
+.export-modal-body {
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field-label {
+  display: block;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  margin-bottom: 6px;
+}
+
+.ratio-pill-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.ratio-pill {
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.7);
+  color: #e2e8f0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.ratio-pill span {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.ratio-pill.active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  color: #ffffff;
+}
+
+.export-tier-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.tier-card {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.65);
+  cursor: pointer;
+}
+
+.tier-card-pro {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: rgba(14, 34, 58, 0.65);
+}
+
+.tier-card-body {
+  flex: 1;
+}
+
+.tier-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.tier-price {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #94a3b8;
+}
+
+.tier-price.pro-price {
+  color: #38bdf8;
+}
+
+.tier-card p {
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  color: #94a3b8;
+}
+
+.export-options-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.export-options-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.select-control {
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  padding: 7px 8px;
+  font-size: 0.82rem;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.qris-panel {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.qris-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qris-badge {
+  background: #ef4444;
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.74rem;
+  padding: 3px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.06em;
+}
+
+.qris-mode-pill {
+  font-size: 0.74rem;
+  color: #94a3b8;
+}
+
+.qris-amount {
+  font-size: 1rem;
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+
+.qris-svg-box {
+  width: 210px;
+  height: 210px;
+  background: #ffffff;
+  padding: 10px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+}
+
+.qris-svg-box svg {
+  width: 100%;
+  height: 100%;
+}
+
+.qris-status-text {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  text-align: center;
+}
+
+.qris-btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.export-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  transition: width 0.12s linear;
+}
+
+.export-progress-box p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+  text-align: center;
+}
+
+.btn-export-cta {
+  width: 100%;
+  padding: 11px 16px;
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .export-tier-grid,
+  .export-options-row {
+    grid-template-columns: 1fr;
+  }
+}

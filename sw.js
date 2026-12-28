@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v3';
+const CACHE_VERSION = 'jyalan-jyalan-v4';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
@@ -23,6 +23,9 @@ const APP_SHELL_ASSETS = [
   './src/ui/timelinePanel.js',
   './src/ui/playbackHud.js',
   './src/ui/importAndStats.js',
+  './src/ui/exportModal.js',
+  './src/export/videoExporter.js',
+  './src/vendor/qrcode.mjs',
 ];
 
 // 1x1 transparent PNG fallback for offline external map tiles (prevents console errors / canvas taint)

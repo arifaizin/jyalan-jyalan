@@ -9,6 +9,7 @@ import {
 } from './ui/playbackHud.js';
 import { createTimelinePanel } from './ui/timelinePanel.js';
 import { createImportAndStatsModal } from './ui/importAndStats.js';
+import { createExportVideoModal } from './ui/exportModal.js';
 
 function getLegBasePlaybackMs(leg) {
   const realMs = Number.isFinite(leg?.durationMs) && leg.durationMs > 0 ? leg.durationMs : 15 * 60 * 1000;
@@ -54,7 +55,9 @@ async function bootstrap() {
 
   const btnImport = document.getElementById('btn-import');
   const btnStats = document.getElementById('btn-stats');
+  const btnExportVideo = document.getElementById('btn-export-video');
   const btnExportJson = document.getElementById('btn-export-json');
+  const exportModalHostEl = document.getElementById('export-modal-host');
   const btnInstallPwa = document.getElementById('btn-install-pwa');
   const btnToggleDrawer = document.getElementById('btn-toggle-drawer');
   const drawerDragHandle = document.getElementById('drawer-drag-handle');
@@ -327,8 +330,15 @@ async function bootstrap() {
     store.selectTrip(tripSelectorEl.value);
   });
 
+  const exportModal = createExportVideoModal({
+    modalHost: exportModalHostEl,
+    store,
+    showToast: (msg) => showToast(toastHostEl, msg)
+  });
+
   btnImport.addEventListener('click', () => modals.openImport());
   btnStats.addEventListener('click', () => modals.openStats(store.state.trips, store.getActiveTrip()));
+  btnExportVideo?.addEventListener('click', () => exportModal.open());
 
   btnExportJson.addEventListener('click', () => {
     const payload = {
@@ -407,6 +417,10 @@ async function bootstrap() {
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
     if (e.key === 'Escape') {
+      if (exportModalHostEl && !exportModalHostEl.classList.contains('hidden')) {
+        exportModal.close();
+        return;
+      }
       if (!modalBackdropEl.classList.contains('hidden')) {
         modals.close();
         return;
