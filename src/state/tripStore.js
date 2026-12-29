@@ -184,6 +184,12 @@ export function createTripStore() {
     ui: {
       drawerTab: 'timeline',
       mobileDrawerOpen: false
+    },
+    timelineFilter: {
+      year: 'all',
+      startDate: '',
+      endDate: '',
+      eventLegId: 'all'
     }
   };
 
@@ -237,6 +243,77 @@ export function createTripStore() {
 
   function getActiveTrip() {
     return state.trips.find((t) => t.id === state.activeTripId) || state.trips[0] || null;
+  }
+
+  function getAvailableYears(trip = getActiveTrip()) {
+    if (!trip || !Array.isArray(trip.legs)) return [];
+    const years = new Set();
+    for (const leg of trip.legs) {
+      const d = new Date(leg.startTime || leg.endTime);
+      if (!Number.isNaN(d.getTime())) {
+        years.add(String(d.getFullYear()));
+      }
+    }
+    return [...years].sort((a, b) => Number(b) - Number(a));
+  }
+
+  function getFilteredTrip(trip = getActiveTrip()) {
+    if (!trip) return null;
+    const f = state.timelineFilter || {};
+    const hasFilter =
+      (f.year && f.year !== 'all') ||
+      Boolean(f.startDate) ||
+      Boolean(f.endDate) ||
+      (f.eventLegId && f.eventLegId !== 'all');
+
+    if (!hasFilter) return trip;
+
+    const startBoundary = f.startDate ? Date.parse(`${f.startDate}T00:00:00`) : NaN;
+    const endBoundary = f.endDate ? Date.parse(`${f.endDate}T23:59:59.999`) : NaN;
+
+    const filteredLegs = (trip.legs || []).filter((leg) => {
+      if (f.eventLegId && f.eventLegId !== 'all' && leg.id !== f.eventLegId) {
+        return false;
+      }
+      const legStart = Date.parse(leg.startTime || leg.endTime);
+      const legEnd = Date.parse(leg.endTime || leg.startTime);
+      if (f.year && f.year !== 'all') {
+        const y = Number(f.year);
+        const legYear = Number.isFinite(legStart) ? new Date(legStart).getFullYear() : NaN;
+        if (legYear !== y) return false;
+      }
+      if (Number.isFinite(startBoundary) && Number.isFinite(legEnd) && legEnd < startBoundary) {
+        return false;
+      }
+      if (Number.isFinite(endBoundary) && Number.isFinite(legStart) && legStart > endBoundary) {
+        return false;
+      }
+      return true;
+    });
+
+    const totalDistanceMeters = filteredLegs.reduce((acc, l) => acc + (l.distanceMeters || 0), 0);
+    const totalDurationMs = filteredLegs.reduce((acc, l) => acc + (l.durationMs || 0), 0);
+
+    return {
+      ...trip,
+      legs: filteredLegs,
+      totalDistanceMeters,
+      totalDurationMs
+    };
+  }
+
+  function setTimelineFilter(patch) {
+    Object.assign(state.timelineFilter, patch);
+    const filtered = getFilteredTrip();
+    if (filtered && filtered.legs.length > 0) {
+      const stillExists = filtered.legs.some((l) => l.id === state.activeLegId);
+      if (!stillExists) {
+        state.activeLegId = filtered.legs[0].id;
+        state.playback.currentLegId = filtered.legs[0].id;
+        state.playback.progress01 = 0;
+      }
+    }
+    notify('filter');
   }
 
   function getActiveLeg() {
@@ -632,6 +709,9 @@ export function createTripStore() {
     state,
     init,
     getActiveTrip,
+    getAvailableYears,
+    getFilteredTrip,
+    setTimelineFilter,
     getActiveLeg,
     selectTrip,
     selectLeg,

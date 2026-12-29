@@ -28,6 +28,13 @@ export function createTimelinePanel({ rootEl, callbacks }) {
   }
 
   rootEl.addEventListener('click', (e) => {
+    const yearBtn = e.target.closest('[data-filter-year]');
+    if (yearBtn) {
+      e.stopPropagation();
+      callbacks.onSetTimelineFilter?.({ year: yearBtn.dataset.filterYear || 'all', eventLegId: 'all' });
+      return;
+    }
+
     const quickBtn = e.target.closest('[data-quick-vehicle]');
     if (quickBtn) {
       e.stopPropagation();
@@ -62,6 +69,8 @@ export function createTimelinePanel({ rootEl, callbacks }) {
         if (Number.isInteger(idx)) callbacks.onDeleteWaypoint?.(legId, idx);
       } else if (action === 'close-mobile-drawer') {
         callbacks.onCloseMobileDrawer?.();
+      } else if (action === 'reset-filter') {
+        callbacks.onSetTimelineFilter?.({ year: 'all', startDate: '', endDate: '', eventLegId: 'all' });
       }
       return;
     }
@@ -73,6 +82,13 @@ export function createTimelinePanel({ rootEl, callbacks }) {
   });
 
   rootEl.addEventListener('change', (e) => {
+    const filterEl = e.target.closest('[data-filter-field]');
+    if (filterEl) {
+      const fKey = filterEl.dataset.filterField;
+      callbacks.onSetTimelineFilter?.({ [fKey]: filterEl.value });
+      return;
+    }
+
     const input = e.target.closest('[data-field]');
     if (!input) return;
     const legId = input.dataset.legId;
@@ -118,8 +134,45 @@ export function createTimelinePanel({ rootEl, callbacks }) {
     let bodyHtml = '';
 
     if (tab === 'timeline') {
+      const fullTrip = callbacks.getUnfilteredTrip?.() || activeTrip;
+      const allLegs = fullTrip?.legs || [];
+      const availableYears = callbacks.getAvailableYears?.() || [];
+      const filter = state.timelineFilter || { year: 'all', startDate: '', endDate: '', eventLegId: 'all' };
+      const hasActiveFilter =
+        filter.year !== 'all' || Boolean(filter.startDate) || Boolean(filter.endDate) || filter.eventLegId !== 'all';
+
+      const yearPillsHtml = ['all', ...availableYears]
+        .map((y) => {
+          const active = String(filter.year) === String(y);
+          return `<button type="button" class="filter-year-pill ${active ? 'active' : ''}" data-filter-year="${escapeHtml(y)}">${y === 'all' ? 'Semua' : escapeHtml(y)}</button>`;
+        })
+        .join('');
+
+      const eventOptsHtml = [
+        `<option value="all"${filter.eventLegId === 'all' ? ' selected' : ''}>Semua Event (${allLegs.length})</option>`,
+        ...allLegs.map(
+          (l, idx) =>
+            `<option value="${escapeHtml(l.id)}"${filter.eventLegId === l.id ? ' selected' : ''}>#${idx + 1} ${escapeHtml(l.fromName)} → ${escapeHtml(l.toName)}</option>`
+        )
+      ].join('');
+
+      const filterBarHtml = `
+        <div class="timeline-filter-bar" aria-label="Filter Timeline">
+          <div class="filter-year-row">
+            <span class="filter-label">Tahun:</span>
+            <div class="filter-year-pills">${yearPillsHtml}</div>
+            ${hasActiveFilter ? `<button type="button" class="btn btn-xs btn-ghost" data-action="reset-filter">Reset</button>` : ''}
+          </div>
+          <div class="filter-event-row">
+            <select class="filter-select" data-filter-field="eventLegId" aria-label="Pilih Event">${eventOptsHtml}</select>
+            <input type="date" class="filter-date" data-filter-field="startDate" value="${escapeHtml(filter.startDate || '')}" title="Tanggal Mulai" aria-label="Tanggal Mulai" />
+            <input type="date" class="filter-date" data-filter-field="endDate" value="${escapeHtml(filter.endDate || '')}" title="Tanggal Akhir" aria-label="Tanggal Akhir" />
+          </div>
+        </div>
+      `;
+
       if (legs.length === 0) {
-        bodyHtml = `<div class="drawer-scroll"><p style="color:var(--text-secondary)">No legs in this trip. Click <strong>+ Leg</strong> or import a Google Location export.</p></div>`;
+        bodyHtml = `${filterBarHtml}<div class="drawer-scroll"><p style="color:var(--text-secondary)">Tidak ada segmen yang cocok dengan filter ini. Klik <strong>Reset</strong> atau ubah tahun/tanggal.</p></div>`;
       } else {
         const cardsHtml = legs
           .map((leg, index) => {
@@ -162,7 +215,7 @@ export function createTimelinePanel({ rootEl, callbacks }) {
             `;
           })
           .join('');
-        bodyHtml = `<div class="drawer-scroll">${cardsHtml}</div>`;
+        bodyHtml = `${filterBarHtml}<div class="drawer-scroll">${cardsHtml}</div>`;
       }
     } else {
       if (!activeLeg) {

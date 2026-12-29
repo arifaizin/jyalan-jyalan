@@ -92,8 +92,27 @@ function makeSampleTrip({ id, name, legs }) {
 export const SAMPLE_TRIPS = [
   makeSampleTrip({
     id: 'sample-jkt-dps',
-    name: 'Jakarta → Bali Escape',
+    name: 'Jakarta → Bali Escape (2025–2026)',
     legs: [
+      makeSampleLeg({
+        id: 'jkt-bdg-2025',
+        title: 'Train: Bandung → Jakarta (Whoosh)',
+        fromName: 'Padalarang, Bandung',
+        toName: 'Halim, Jakarta',
+        vehicle: 'train',
+        autoDetectedVehicle: 'train',
+        confidence: 0.96,
+        googleActivityType: 'IN_TRAIN',
+        startTime: '2025-12-20T09:00:00.000Z',
+        endTime: '2025-12-20T09:45:00.000Z',
+        waypoints: [
+          { lat: -6.8427, lng: 107.4974, label: 'Padalarang' },
+          { lat: -6.5831, lng: 107.3728 },
+          { lat: -6.3422, lng: 107.1102 },
+          { lat: -6.2468, lng: 106.8891, label: 'Halim, Jakarta' },
+        ],
+        notes: 'Year-end 2025 high-speed rail return to Jakarta.',
+      }),
       makeSampleLeg({
         id: 'jkt-dps-1',
         title: 'Car: Menteng → Soekarno-Hatta (CGK)',

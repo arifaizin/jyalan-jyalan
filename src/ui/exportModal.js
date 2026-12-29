@@ -2,6 +2,7 @@ import qrcode from '../vendor/qrcode.mjs';
 import {
   EXPORT_ASPECT_RATIOS,
   EXPORT_PRICE_IDR,
+  createExportPreviewPlayer,
   renderAndRecordTripVideo,
 } from '../export/videoExporter.js';
 
@@ -44,6 +45,14 @@ function renderQrSvg(qrString) {
 export function createExportVideoModal({ modalHost, store, showToast }) {
   let pollTimer = null;
   let abortCtrl = null;
+  let previewPlayer = null;
+
+  function stopPreview() {
+    if (previewPlayer) {
+      previewPlayer.destroy();
+      previewPlayer = null;
+    }
+  }
 
   function stopTimers() {
     if (pollTimer) {
@@ -54,6 +63,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
       abortCtrl.abort();
       abortCtrl = null;
     }
+    stopPreview();
   }
 
   function closeModal() {
@@ -74,10 +84,12 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
   }
 
   async function startVideoRender({ trip, aspectRatio, quality, fps, durationSec, showRecapCard, watermark }) {
+    stopPreview();
     const statusBox = modalHost.querySelector('#export-progress-box');
     const barFill = modalHost.querySelector('#export-progress-fill');
     const statusLabel = modalHost.querySelector('#export-progress-label');
     const actionArea = modalHost.querySelector('#export-actions-area');
+    const previewCanvas = modalHost.querySelector('#export-live-preview');
 
     if (statusBox) statusBox.classList.remove('hidden');
     if (actionArea) actionArea.classList.add('hidden');
@@ -93,6 +105,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
         showRecapCard,
         watermark,
         tilesEnabled: Boolean(store.state.playback.tilesEnabled),
+        mirrorCanvas: previewCanvas,
         signal: abortCtrl.signal,
         onProgress: (p) => {
           const pct = Math.round(p * 100);
@@ -139,7 +152,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
         const res = await fetch('/api/qris/create', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tripTitle: trip.title, aspectRatio }),
+          body: JSON.stringify({ tripTitle: trip.name || trip.title, aspectRatio }),
         });
         session = await res.json();
         if (!res.ok) throw new Error(session?.error || 'Gagal membuat QRIS');
@@ -163,7 +176,10 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
     }
 
     const completePaid = () => {
-      stopTimers();
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
       markExportPaid(trip.id, session.id);
       if (qrisPanel) qrisPanel.classList.add('hidden');
       showToast('Pembayaran QRIS Rp 10.000 berhasil! Mulai export video...', 'success');
@@ -207,9 +223,9 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
 
   function open() {
     stopTimers();
-    const trip = store.getActiveTrip();
-    if (!trip) {
-      showToast('Pilih atau import perjalanan terlebih dahulu', 'error');
+    const trip = store.getFilteredTrip ? store.getFilteredTrip() : store.getActiveTrip();
+    if (!trip || !trip.legs || trip.legs.length === 0) {
+      showToast('Tidak ada segmen perjalanan pada filter saat ini', 'error');
       return;
     }
 
@@ -217,110 +233,122 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
 
     modalHost.innerHTML = `
       <div class="modal-backdrop" id="export-modal-backdrop">
-        <div class="modal-card export-modal-card" role="dialog" aria-modal="true" aria-label="Export Video Perjalanan">
+        <div class="modal-card export-modal-card export-modal-wide" role="dialog" aria-modal="true" aria-label="Export Video Perjalanan">
           <div class="modal-header">
             <div>
-              <h3>Export Video Perjalanan</h3>
-              <p class="modal-subtitle">10x lebih hemat dari TimelineVisualizer ($3–$5) • Bayar dengan QRIS saat export</p>
+              <h3>Export Video Studio</h3>
+              <p class="modal-subtitle">${trip.legs.length} segmen aktif • 10x lebih hemat dari TimelineVisualizer • Bayar QRIS saat export</p>
             </div>
             <button type="button" class="icon-btn" id="btn-close-export" aria-label="Tutup">✕</button>
           </div>
 
-          <div class="modal-body export-modal-body">
-            <div class="export-field-group">
-              <label class="field-label">Aspect Ratio</label>
-              <div class="ratio-pill-row">
-                ${Object.values(EXPORT_ASPECT_RATIOS)
-                  .map(
-                    (r, i) => `
-                  <button type="button" class="ratio-pill ${i === 0 ? 'active' : ''}" data-ratio="${r.id}">
-                    <strong>${r.id}</strong>
-                    <span>${r.label.replace(r.id, '').trim()}</span>
-                  </button>`
-                  )
-                  .join('')}
+          <div class="export-studio-grid">
+            <div class="export-preview-pane">
+              <div class="preview-stage-head">
+                <span class="preview-badge">LIVE CINEMATIC PREVIEW</span>
+                <button type="button" id="btn-toggle-preview-play" class="btn btn-xs btn-ghost">⏸ Pause</button>
+              </div>
+              <div class="preview-canvas-wrap">
+                <canvas id="export-live-preview"></canvas>
               </div>
             </div>
 
-            <div class="export-tier-grid">
-              <label class="tier-card">
-                <input type="radio" name="export-tier" value="free" ${alreadyPaid ? '' : ''} />
-                <div class="tier-card-body">
-                  <div class="tier-head">
-                    <strong>Preview Gratis</strong>
-                    <span class="tier-price">Rp 0</span>
-                  </div>
-                  <p>720p • 30 FPS • Watermark Jyalan-Jyalan</p>
+            <div class="modal-body export-modal-body">
+              <div class="export-field-group">
+                <label class="field-label">Aspect Ratio</label>
+                <div class="ratio-pill-row">
+                  ${Object.values(EXPORT_ASPECT_RATIOS)
+                    .map(
+                      (r, i) => `
+                    <button type="button" class="ratio-pill ${i === 0 ? 'active' : ''}" data-ratio="${r.id}">
+                      <strong>${r.id}</strong>
+                      <span>${r.label.replace(r.id, '').trim()}</span>
+                    </button>`
+                    )
+                    .join('')}
                 </div>
-              </label>
+              </div>
 
-              <label class="tier-card tier-card-pro">
-                <input type="radio" name="export-tier" value="pro" checked />
-                <div class="tier-card-body">
-                  <div class="tier-head">
-                    <strong>Export Pro (QRIS)</strong>
-                    <span class="tier-price pro-price">${alreadyPaid ? 'Sudah Dibayar ✓' : formatRupiah(EXPORT_PRICE_IDR)}</span>
+              <div class="export-tier-grid">
+                <label class="tier-card">
+                  <input type="radio" name="export-tier" value="free" />
+                  <div class="tier-card-body">
+                    <div class="tier-head">
+                      <strong>Preview Gratis</strong>
+                      <span class="tier-price">Rp 0</span>
+                    </div>
+                    <p>720p • Watermark</p>
                   </div>
-                  <p>1080p / 4K • 60 FPS • Tanpa Watermark • Semua Rasio</p>
+                </label>
+
+                <label class="tier-card tier-card-pro">
+                  <input type="radio" name="export-tier" value="pro" checked />
+                  <div class="tier-card-body">
+                    <div class="tier-head">
+                      <strong>Export Pro</strong>
+                      <span class="tier-price pro-price">${alreadyPaid ? 'Paid ✓' : formatRupiah(EXPORT_PRICE_IDR)}</span>
+                    </div>
+                    <p>1080p/4K • No Watermark</p>
+                  </div>
+                </label>
+              </div>
+
+              <div class="export-options-row">
+                <label>
+                  <span>Resolusi Pro</span>
+                  <select id="export-quality" class="select-control">
+                    <option value="1080p" selected>Full HD (1080p)</option>
+                    <option value="4k">Ultra HD (4K)</option>
+                  </select>
+                </label>
+                <label>
+                  <span>FPS</span>
+                  <select id="export-fps" class="select-control">
+                    <option value="30" selected>30 FPS</option>
+                    <option value="60">60 FPS</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Durasi</span>
+                  <select id="export-duration" class="select-control">
+                    <option value="10" selected>10 detik</option>
+                    <option value="15">15 detik</option>
+                    <option value="25">25 detik</option>
+                  </select>
+                </label>
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="export-recap-card" checked />
+                <span>Sertakan Recap Summary Card di akhir video</span>
+              </label>
+
+              <div id="qris-payment-panel" class="qris-panel hidden">
+                <div class="qris-header">
+                  <span class="qris-badge">QRIS</span>
+                  <span id="qris-mode-badge" class="qris-mode-pill">Xendit QRIS</span>
+                  <strong class="qris-amount">${formatRupiah(EXPORT_PRICE_IDR)}</strong>
                 </div>
-              </label>
-            </div>
-
-            <div class="export-options-row">
-              <label>
-                <span>Resolusi Pro</span>
-                <select id="export-quality" class="select-control">
-                  <option value="1080p" selected>Full HD (1080p)</option>
-                  <option value="4k">Ultra HD (4K)</option>
-                </select>
-              </label>
-              <label>
-                <span>FPS</span>
-                <select id="export-fps" class="select-control">
-                  <option value="30" selected>30 FPS</option>
-                  <option value="60">60 FPS</option>
-                </select>
-              </label>
-              <label>
-                <span>Durasi</span>
-                <select id="export-duration" class="select-control">
-                  <option value="10" selected>10 detik</option>
-                  <option value="15">15 detik</option>
-                  <option value="25">25 detik</option>
-                </select>
-              </label>
-            </div>
-
-            <label class="checkbox-row">
-              <input type="checkbox" id="export-recap-card" checked />
-              <span>Sertakan Recap Summary Card di akhir video</span>
-            </label>
-
-            <div id="qris-payment-panel" class="qris-panel hidden">
-              <div class="qris-header">
-                <span class="qris-badge">QRIS</span>
-                <span id="qris-mode-badge" class="qris-mode-pill">Xendit QRIS</span>
-                <strong class="qris-amount">${formatRupiah(EXPORT_PRICE_IDR)}</strong>
+                <div id="qris-svg-box" class="qris-svg-box"></div>
+                <p id="qris-status-text" class="qris-status-text"></p>
+                <div class="qris-btn-row">
+                  <button type="button" id="btn-qris-simulate" class="btn-primary hidden">Simulasi Bayar Berhasil (Demo)</button>
+                  <button type="button" id="btn-qris-cancel" class="btn-ghost">Batal</button>
+                </div>
               </div>
-              <div id="qris-svg-box" class="qris-svg-box"></div>
-              <p id="qris-status-text" class="qris-status-text"></p>
-              <div class="qris-btn-row">
-                <button type="button" id="btn-qris-simulate" class="btn-primary hidden">Simulasi Bayar Berhasil (Demo)</button>
-                <button type="button" id="btn-qris-cancel" class="btn-ghost">Batal</button>
-              </div>
-            </div>
 
-            <div id="export-progress-box" class="export-progress-box hidden">
-              <div class="progress-track">
-                <div id="export-progress-fill" class="progress-fill" style="width:0%"></div>
+              <div id="export-progress-box" class="export-progress-box hidden">
+                <div class="progress-track">
+                  <div id="export-progress-fill" class="progress-fill" style="width:0%"></div>
+                </div>
+                <p id="export-progress-label">Menyiapkan renderer...</p>
               </div>
-              <p id="export-progress-label">Menyiapkan renderer...</p>
-            </div>
 
-            <div id="export-actions-area" class="export-actions-area">
-              <button type="button" id="btn-start-export" class="btn-primary btn-export-cta">
-                ${alreadyPaid ? 'Export Pro Sekarang (Sudah Dibayar)' : `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS & Export`}
-              </button>
+              <div id="export-actions-area" class="export-actions-area">
+                <button type="button" id="btn-start-export" class="btn-primary btn-export-cta">
+                  ${alreadyPaid ? 'Export Pro Sekarang (Sudah Dibayar)' : `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS & Export`}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -333,6 +361,25 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
     const ratioBtns = modalHost.querySelectorAll('.ratio-pill');
     const tierRadios = modalHost.querySelectorAll('input[name="export-tier"]');
     const btnStart = modalHost.querySelector('#btn-start-export');
+    const previewCanvas = modalHost.querySelector('#export-live-preview');
+    const btnTogglePreview = modalHost.querySelector('#btn-toggle-preview-play');
+
+    function rebuildPreview() {
+      stopPreview();
+      const tier = modalHost.querySelector('input[name="export-tier"]:checked')?.value || 'pro';
+      const durationSec = Number(modalHost.querySelector('#export-duration').value || 10);
+      const showRecapCard = Boolean(modalHost.querySelector('#export-recap-card').checked);
+      previewPlayer = createExportPreviewPlayer({
+        previewCanvas,
+        trip,
+        aspectRatio: selectedRatio,
+        durationSec,
+        showRecapCard,
+        watermark: tier === 'free',
+        tilesEnabled: Boolean(store.state.playback.tilesEnabled),
+      });
+      if (btnTogglePreview) btnTogglePreview.textContent = '⏸ Pause';
+    }
 
     function syncCtaLabel() {
       const tier = modalHost.querySelector('input[name="export-tier"]:checked')?.value || 'pro';
@@ -343,6 +390,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
           ? 'Export Pro Sekarang (Sudah Dibayar)'
           : `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS & Export`;
       }
+      rebuildPreview();
     }
 
     ratioBtns.forEach((btn) => {
@@ -350,16 +398,28 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
         ratioBtns.forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         selectedRatio = btn.dataset.ratio || '9:16';
+        rebuildPreview();
       });
     });
 
     tierRadios.forEach((r) => r.addEventListener('change', syncCtaLabel));
+    modalHost.querySelector('#export-duration')?.addEventListener('change', rebuildPreview);
+    modalHost.querySelector('#export-recap-card')?.addEventListener('change', rebuildPreview);
+    btnTogglePreview?.addEventListener('click', () => {
+      if (!previewPlayer) return;
+      const isPlaying = previewPlayer.togglePlay();
+      btnTogglePreview.textContent = isPlaying ? '⏸ Pause' : '▶ Play';
+    });
+
     modalHost.querySelector('#btn-close-export')?.addEventListener('click', closeModal);
     modalHost.querySelector('#export-modal-backdrop')?.addEventListener('click', (e) => {
       if (e.target.id === 'export-modal-backdrop') closeModal();
     });
     modalHost.querySelector('#btn-qris-cancel')?.addEventListener('click', () => {
-      stopTimers();
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
       modalHost.querySelector('#qris-payment-panel')?.classList.add('hidden');
       modalHost.querySelector('#export-actions-area')?.classList.remove('hidden');
     });
@@ -392,6 +452,8 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
         });
       }
     });
+
+    rebuildPreview();
   }
 
   return { open, close: closeModal };

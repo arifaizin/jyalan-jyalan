@@ -348,7 +348,11 @@ export class FlightyMapCanvas {
       !this._cameraAnim
     ) {
       const target = followTarget;
-      const lerp = this.playback.isPlaying ? 0.16 : 0.25;
+      const lerp = Number.isFinite(this.playback.cameraLerp)
+        ? this.playback.cameraLerp
+        : this.playback.isPlaying
+          ? 0.18
+          : 0.25;
       // Handle antimeridian shortest delta
       let dLng = target.lng - this.center.lng;
       if (dLng > 180) dLng -= 360;
@@ -357,6 +361,10 @@ export class FlightyMapCanvas {
         this.center.lat + (target.lat - this.center.lat) * lerp,
         this.center.lng + dLng * lerp
       );
+      if (Number.isFinite(this.playback.targetZoom)) {
+        const clampedZ = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.playback.targetZoom));
+        this.zoom = this.zoom + (clampedZ - this.zoom) * Math.min(0.45, lerp * 0.85);
+      }
     }
 
     this.requestRender();
@@ -388,6 +396,39 @@ export class FlightyMapCanvas {
 
   zoomOut() {
     this._animateCameraTo(this.center, Math.max(MIN_ZOOM, this.zoom - 1.0), 260);
+  }
+
+  getTripFitView() {
+    const legs = this.trip?.legs || [];
+    const pts = [];
+    for (const leg of legs) {
+      const metrics = computeLegMetrics(leg.waypoints || [], leg.vehicle);
+      for (const p of metrics.renderedPath) {
+        pts.push(p);
+      }
+    }
+    if (!pts.length) return { center: { ...this.center }, zoom: this.zoom };
+    let minLat = 90;
+    let maxLat = -90;
+    let minLng = 180;
+    let maxLng = -180;
+    for (const p of pts) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lng < minLng) minLng = p.lng;
+      if (p.lng > maxLng) maxLng = p.lng;
+    }
+    const center = { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
+    const topLeft = projectMercator01(maxLat, minLng);
+    const botRight = projectMercator01(minLat, maxLng);
+    const spanX = Math.max(0.0002, Math.abs(botRight.x - topLeft.x));
+    const spanY = Math.max(0.0002, Math.abs(botRight.y - topLeft.y));
+    const padX = Math.max(120, this.width * 0.72);
+    const padY = Math.max(120, this.height * 0.68);
+    const zoomX = Math.log2(padX / (TILE_SIZE * spanX));
+    const zoomY = Math.log2(padY / (TILE_SIZE * spanY));
+    const zoom = Math.max(MIN_ZOOM, Math.min(13.5, Math.min(zoomX, zoomY)));
+    return { center, zoom };
   }
 
   fitTripBounds() {

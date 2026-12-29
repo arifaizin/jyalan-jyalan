@@ -1,10 +1,9 @@
 import { FlightyMapCanvas } from '../map/mapCanvas.js';
+import { sampleLegAtProgress } from '../map/geoMath.js';
 import { VEHICLE_META } from '../parsers/vehicleClassifier.js';
 import {
-  computeGlobalProgress,
   formatDistance,
   formatDuration,
-  mapGlobalProgressToLeg,
 } from '../ui/playbackHud.js';
 
 export const EXPORT_PRICE_IDR = 10000;
@@ -14,6 +13,55 @@ export const EXPORT_ASPECT_RATIOS = {
   '1:1': { id: '1:1', label: '1:1 Square', free: [720, 720], '1080p': [1080, 1080], '4k': [2160, 2160] },
   '16:9': { id: '16:9', label: '16:9 Widescreen', free: [1280, 720], '1080p': [1920, 1080], '4k': [3840, 2160] },
 };
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+/**
+ * Distance-weighted pacing so long flights sweep fast and short city hops don't stall.
+ */
+export function mapCinematicProgress(trip, globalT) {
+  const legs = trip?.legs || [];
+  if (!legs.length) return null;
+
+  const weights = legs.map((l) => Math.pow(Math.max(400, l.distanceMeters || 400), 0.38));
+  const totalW = weights.reduce((a, b) => a + b, 0) || 1;
+  const clamped = Math.max(0, Math.min(1, globalT));
+  const targetW = clamped * totalW;
+
+  let acc = 0;
+  for (let i = 0; i < legs.length; i += 1) {
+    const w = weights[i];
+    if (acc + w >= targetW || i === legs.length - 1) {
+      const rawLegT = w > 0 ? Math.max(0, Math.min(1, (targetW - acc) / w)) : 1;
+      const leg = legs[i];
+      const legT = leg.vehicle === 'plane' ? easeInOutCubic(rawLegT) : rawLegT;
+      const sample = sampleLegAtProgress(leg, legT);
+
+      // Compute dynamic cinematic zoom based on distance & flight arc phase
+      const distKm = (leg.distanceMeters || 0) / 1000;
+      let targetZoom = 12.4;
+      if (leg.vehicle === 'plane' || distKm > 250) {
+        // Swoop out at mid-flight (sin curve) to show full geodesic arc, zoom in at endpoints
+        const midArc = Math.sin(Math.PI * legT);
+        const cruiseZoom = distKm > 1500 ? 4.4 : distKm > 600 ? 5.6 : 6.8;
+        targetZoom = 10.2 - midArc * (10.2 - cruiseZoom);
+      } else if (distKm > 40) {
+        const midArc = Math.sin(Math.PI * legT);
+        targetZoom = 11.2 - midArc * 2.1;
+      } else if (distKm > 5) {
+        targetZoom = 12.4;
+      } else {
+        targetZoom = 13.4;
+      }
+
+      return { leg, legIndex: i, legProgress: legT, sample, targetZoom };
+    }
+    acc += w;
+  }
+  return null;
+}
 
 function pickRecorderMimeType() {
   if (typeof MediaRecorder === 'undefined') return '';
@@ -43,10 +91,10 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawHudOverlay(ctx, width, height, trip, sample, globalProgress, watermark) {
+export function drawExportOverlays(ctx, width, height, trip, mapped, routeProgress, rawT, showRecapCard, watermark) {
   const scale = Math.min(width, height) / 1080;
   const pad = Math.round(36 * scale);
-  const leg = sample?.leg;
+  const leg = mapped?.leg;
   const vehicle = leg?.vehicle || 'car';
   const meta = VEHICLE_META[vehicle] || VEHICLE_META.car;
 
@@ -67,7 +115,7 @@ function drawHudOverlay(ctx, width, height, trip, sample, globalProgress, waterm
 
   ctx.fillStyle = '#F8FAFC';
   ctx.font = `700 ${Math.round(24 * scale)}px Inter, system-ui, sans-serif`;
-  const titleText = (trip?.title || 'Trip Replay').slice(0, 36);
+  const titleText = (trip?.name || trip?.title || 'Trip Replay').slice(0, 36);
   ctx.fillText(titleText, pad + 20 * scale, pad + 58 * scale);
 
   // Bottom telemetry bar
@@ -80,7 +128,6 @@ function drawHudOverlay(ctx, width, height, trip, sample, globalProgress, waterm
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
   ctx.stroke();
 
-  // Vehicle badge dot
   ctx.fillStyle = meta.color || '#38BDF8';
   ctx.beginPath();
   ctx.arc(pad + 28 * scale, botY + 34 * scale, 8 * scale, 0, Math.PI * 2);
@@ -95,7 +142,7 @@ function drawHudOverlay(ctx, width, height, trip, sample, globalProgress, waterm
   const legLabel = leg ? `${leg.fromName || 'Origin'} → ${leg.toName || 'Dest'}` : 'Route';
   ctx.fillText(legLabel.slice(0, 34), pad + 20 * scale, botY + 74 * scale);
 
-  const speedText = `${Math.round(sample?.speedKmh || 0)} km/h`;
+  const speedText = `${Math.round(mapped?.sample?.speedKmh || 0)} km/h`;
   ctx.textAlign = 'right';
   ctx.fillStyle = '#F8FAFC';
   ctx.font = `700 ${Math.round(26 * scale)}px Inter, system-ui, sans-serif`;
@@ -107,7 +154,6 @@ function drawHudOverlay(ctx, width, height, trip, sample, globalProgress, waterm
   ctx.fillText(distText, pad + botW - 22 * scale, botY + 74 * scale);
   ctx.textAlign = 'left';
 
-  // Progress bar inside bottom HUD
   const barX = pad + 20 * scale;
   const barY = botY + botH - 18 * scale;
   const barW = botW - 40 * scale;
@@ -116,18 +162,24 @@ function drawHudOverlay(ctx, width, height, trip, sample, globalProgress, waterm
   ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
   ctx.fill();
 
-  const fillW = Math.max(barH, barW * Math.max(0, Math.min(1, globalProgress)));
+  const fillW = Math.max(barH, barW * Math.max(0, Math.min(1, routeProgress)));
   drawRoundedRect(ctx, barX, barY, fillW, barH, barH / 2);
   ctx.fillStyle = meta.color || '#38BDF8';
   ctx.fill();
 
   if (watermark) {
     ctx.save();
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.34)';
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.36)';
     ctx.font = `700 ${Math.round(26 * scale)}px Inter, system-ui, sans-serif`;
     ctx.textAlign = 'right';
     ctx.fillText('Jyalan-Jyalan • Preview', width - pad, pad + 42 * scale);
     ctx.restore();
+  }
+
+  const recapStart = showRecapCard ? 0.82 : 1.01;
+  if (showRecapCard && rawT >= recapStart) {
+    const recapAlpha = Math.min(1, (rawT - recapStart) / 0.08);
+    drawRecapCard(ctx, width, height, trip, recapAlpha);
   }
 
   ctx.restore();
@@ -138,7 +190,7 @@ function drawRecapCard(ctx, width, height, trip, alpha) {
   const scale = Math.min(width, height) / 1080;
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.fillStyle = 'rgba(7, 11, 20, 0.72)';
+  ctx.fillStyle = 'rgba(7, 11, 20, 0.65)';
   ctx.fillRect(0, 0, width, height);
 
   const cardW = Math.min(width * 0.86, Math.round(820 * scale));
@@ -160,7 +212,7 @@ function drawRecapCard(ctx, width, height, trip, alpha) {
 
   ctx.fillStyle = '#F8FAFC';
   ctx.font = `800 ${Math.round(36 * scale)}px Inter, system-ui, sans-serif`;
-  ctx.fillText((trip?.title || 'My Journey').slice(0, 32), width / 2, cardY + 110 * scale);
+  ctx.fillText((trip?.name || trip?.title || 'My Journey').slice(0, 32), width / 2, cardY + 110 * scale);
 
   const totalDist = formatDistance(trip?.totalDistanceMeters || 0);
   const totalDur = formatDuration(trip?.totalDurationMs || 0);
@@ -193,6 +245,116 @@ function drawRecapCard(ctx, width, height, trip, alpha) {
   ctx.restore();
 }
 
+function stepCinematicFrame(exportMap, trip, fitView, rawT, showRecapCard) {
+  const recapStart = showRecapCard ? 0.82 : 1.01;
+  const routeProgress = showRecapCard ? Math.min(1, rawT / recapStart) : rawT;
+  const mapped = mapCinematicProgress(trip, routeProgress);
+
+  if (mapped?.leg) {
+    exportMap.setActiveLeg(mapped.leg.id);
+    // Final 14% of routeProgress smoothly zooms out to full trip overview
+    let pos = { lat: mapped.sample.lat, lng: mapped.sample.lng };
+    let targetZoom = mapped.targetZoom;
+    if (routeProgress > 0.86 && fitView) {
+      const zoomOutT = (routeProgress - 0.86) / 0.14;
+      pos = {
+        lat: pos.lat + (fitView.center.lat - pos.lat) * zoomOutT,
+        lng: pos.lng + (fitView.center.lng - pos.lng) * zoomOutT,
+      };
+      targetZoom = targetZoom + (fitView.zoom - targetZoom) * zoomOutT;
+    }
+    exportMap.setPlaybackState({
+      progress: mapped.legProgress,
+      currentLegId: mapped.leg.id,
+      position: pos,
+      headingDeg: mapped.sample.headingDeg,
+      vehicle: mapped.leg.vehicle,
+      isPlaying: true,
+      followCamera: true,
+      targetZoom,
+      cameraLerp: 0.24,
+    });
+  }
+
+  if (typeof exportMap._render === 'function') {
+    exportMap._render();
+  }
+  return { mapped, routeProgress };
+}
+
+/**
+ * Live interactive preview controller for the Export Studio Modal.
+ */
+export function createExportPreviewPlayer({
+  previewCanvas,
+  trip,
+  aspectRatio = '9:16',
+  durationSec = 10,
+  showRecapCard = true,
+  watermark = false,
+  tilesEnabled = true,
+}) {
+  const previewScale = aspectRatio === '9:16' ? [360, 640] : aspectRatio === '1:1' ? [420, 420] : [560, 315];
+  const [w, h] = previewScale;
+  previewCanvas.width = w;
+  previewCanvas.height = h;
+  const ctx = previewCanvas.getContext('2d');
+
+  const host = document.createElement('div');
+  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${w}px;height:${h}px;overflow:hidden;pointer-events:none;`;
+  document.body.appendChild(host);
+
+  const exportMap = new FlightyMapCanvas(host);
+  exportMap.setTileLayerEnabled(Boolean(tilesEnabled));
+  exportMap.setTrip(trip);
+  const fitView = exportMap.getTripFitView();
+  exportMap.fitTripBounds();
+
+  let rafId = null;
+  let playing = true;
+  let startTs = performance.now();
+  let pausedT = 0;
+
+  function drawAt(rawT) {
+    const { mapped, routeProgress } = stepCinematicFrame(exportMap, trip, fitView, rawT, showRecapCard);
+    const src = exportMap.canvas || host.querySelector('canvas');
+    ctx.clearRect(0, 0, w, h);
+    if (src) ctx.drawImage(src, 0, 0, w, h);
+    drawExportOverlays(ctx, w, h, trip, mapped, routeProgress, rawT, showRecapCard, watermark);
+  }
+
+  function tick(now) {
+    if (!playing) return;
+    const elapsedSec = (now - startTs) / 1000;
+    const rawT = (elapsedSec % durationSec) / durationSec;
+    pausedT = rawT;
+    drawAt(rawT);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  drawAt(0.05);
+  rafId = requestAnimationFrame(tick);
+
+  return {
+    togglePlay() {
+      playing = !playing;
+      if (playing) {
+        startTs = performance.now() - pausedT * durationSec * 1000;
+        rafId = requestAnimationFrame(tick);
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+      }
+      return playing;
+    },
+    destroy() {
+      playing = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      exportMap.destroy();
+      host.remove();
+    },
+  };
+}
+
 export async function renderAndRecordTripVideo({
   trip,
   aspectRatio = '9:16',
@@ -202,6 +364,7 @@ export async function renderAndRecordTripVideo({
   showRecapCard = true,
   watermark = false,
   tilesEnabled = true,
+  mirrorCanvas = null,
   onProgress,
   signal,
 }) {
@@ -223,6 +386,7 @@ export async function renderAndRecordTripVideo({
   outCanvas.width = width;
   outCanvas.height = height;
   const outCtx = outCanvas.getContext('2d');
+  const mirrorCtx = mirrorCanvas ? mirrorCanvas.getContext('2d') : null;
 
   let exportMap = null;
   let recorder = null;
@@ -231,15 +395,15 @@ export async function renderAndRecordTripVideo({
     exportMap = new FlightyMapCanvas(host);
     exportMap.setTileLayerEnabled(Boolean(tilesEnabled));
     exportMap.setTrip(trip);
+    const fitView = exportMap.getTripFitView();
     exportMap.fitTripBounds();
 
-    // Give map tiles a short warmup window if online
     await new Promise((r) => setTimeout(r, tilesEnabled ? 450 : 120));
 
     const mimeType = pickRecorderMimeType();
     const stream = outCanvas.captureStream(fps);
     recorder = mimeType
-      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: quality === '4k' ? 14_000_000 : 6_500_000 })
+      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: quality === '4k' ? 14_000_000 : 7_500_000 })
       : new MediaRecorder(stream);
 
     const chunks = [];
@@ -256,7 +420,6 @@ export async function renderAndRecordTripVideo({
 
     const totalFrames = Math.max(30, Math.round(durationSec * fps));
     const frameIntervalMs = 1000 / fps;
-    const recapStart = showRecapCard ? 0.80 : 1.01;
 
     for (let f = 0; f <= totalFrames; f += 1) {
       if (signal?.aborted) {
@@ -264,37 +427,19 @@ export async function renderAndRecordTripVideo({
       }
 
       const rawT = f / totalFrames;
-      const routeProgress = showRecapCard ? Math.min(1, rawT / recapStart) : rawT;
-      const mapped = mapGlobalProgressToLeg(trip, routeProgress);
+      const { mapped, routeProgress } = stepCinematicFrame(exportMap, trip, fitView, rawT, showRecapCard);
 
-      if (mapped?.leg) {
-        exportMap.setActiveLeg(mapped.leg.id);
-        exportMap.setPlaybackState({
-          progress: mapped.legProgress,
-          currentLegId: mapped.leg.id,
-          position: { lat: mapped.sample.lat, lng: mapped.sample.lng },
-          headingDeg: mapped.sample.headingDeg,
-          vehicle: mapped.leg.vehicle,
-          isPlaying: true,
-          followCamera: true,
-        });
-      }
-
-      // Synchronous render onto FlightyMapCanvas
-      if (typeof exportMap._render === 'function') {
-        exportMap._render();
-      }
       const srcCanvas = exportMap.canvas || host.querySelector('canvas');
       outCtx.clearRect(0, 0, width, height);
       if (srcCanvas) {
         outCtx.drawImage(srcCanvas, 0, 0, width, height);
       }
 
-      drawHudOverlay(outCtx, width, height, trip, mapped, routeProgress, watermark);
+      drawExportOverlays(outCtx, width, height, trip, mapped, routeProgress, rawT, showRecapCard, watermark);
 
-      if (showRecapCard && rawT >= recapStart) {
-        const recapAlpha = Math.min(1, (rawT - recapStart) / 0.08);
-        drawRecapCard(outCtx, width, height, trip, recapAlpha);
+      if (mirrorCanvas && mirrorCtx) {
+        mirrorCtx.clearRect(0, 0, mirrorCanvas.width, mirrorCanvas.height);
+        mirrorCtx.drawImage(outCanvas, 0, 0, mirrorCanvas.width, mirrorCanvas.height);
       }
 
       if (typeof onProgress === 'function') {
@@ -309,7 +454,7 @@ export async function renderAndRecordTripVideo({
 
     const finalMime = recorder.mimeType || mimeType || 'video/webm';
     const extension = finalMime.includes('mp4') ? 'mp4' : 'webm';
-    const slug = (trip.title || 'jyalan-jyalan').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
+    const slug = (trip.name || trip.title || 'jyalan-jyalan').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
     const filename = `${slug}-${aspectRatio.replace(':', 'x')}-${quality}.${extension}`;
 
     return {

@@ -1,4 +1,5 @@
 import { SAMPLE_TRIPS } from './data/sampleTrips.js';
+import { parseLocationExport } from './parsers/googleLocationParser.js';
 import { sampleLegAtProgress } from './map/geoMath.js';
 import { FlightyMapCanvas } from './map/mapCanvas.js';
 import { createTripStore } from './state/tripStore.js';
@@ -43,6 +44,15 @@ async function registerServiceWorker() {
 }
 
 async function bootstrap() {
+  const landingViewEl = document.getElementById('landing-view');
+  const appShellEl = document.getElementById('app-shell');
+  const btnBackLanding = document.getElementById('btn-back-landing');
+  const btnLandingStudio = document.getElementById('btn-landing-studio');
+  const btnLandingOpenStudio = document.getElementById('btn-landing-open-studio');
+  const btnLandingSample = document.getElementById('btn-landing-sample');
+  const landingDropzone = document.getElementById('landing-dropzone');
+  const landingFileInput = document.getElementById('landing-file-input');
+
   const tripSelectorEl = document.getElementById('trip-selector');
   const mapContainerEl = document.getElementById('map-container');
   const hudEl = document.getElementById('telemetry-hud');
@@ -84,7 +94,7 @@ async function bootstrap() {
   });
 
   function getCurrentPlaybackSample() {
-    const trip = store.getActiveTrip();
+    const trip = store.getFilteredTrip();
     if (!trip || !trip.legs.length) return null;
     const leg = trip.legs.find((l) => l.id === store.state.playback.currentLegId) || trip.legs[0];
     if (!leg) return null;
@@ -94,8 +104,23 @@ async function bootstrap() {
     };
   }
 
+  function computeDynamicZoom(leg, progress01) {
+    if (!leg) return undefined;
+    const distKm = (leg.distanceMeters || 0) / 1000;
+    if (leg.vehicle === 'plane' || distKm > 250) {
+      const midArc = Math.sin(Math.PI * Math.max(0, Math.min(1, progress01)));
+      const cruiseZoom = distKm > 1500 ? 4.4 : distKm > 600 ? 5.6 : 6.8;
+      return 10.2 - midArc * (10.2 - cruiseZoom);
+    }
+    if (distKm > 40) {
+      const midArc = Math.sin(Math.PI * Math.max(0, Math.min(1, progress01)));
+      return 11.2 - midArc * 2.0;
+    }
+    return distKm > 5 ? 12.2 : 13.2;
+  }
+
   function syncMapPlaybackOnly() {
-    const trip = store.getActiveTrip();
+    const trip = store.getFilteredTrip();
     const pb = store.state.playback;
     const res = getCurrentPlaybackSample();
     if (res) {
@@ -106,7 +131,8 @@ async function bootstrap() {
         headingDeg: res.sample.headingDeg,
         vehicle: res.leg.vehicle,
         isPlaying: pb.isPlaying,
-        followCamera: pb.followCamera
+        followCamera: pb.followCamera,
+        targetZoom: pb.isPlaying && pb.followCamera ? computeDynamicZoom(res.leg, pb.progress01) : undefined
       });
       hud.update(trip, pb, res.sample);
     } else {
@@ -124,7 +150,7 @@ async function bootstrap() {
   }
 
   function stepLeg(delta) {
-    const trip = store.getActiveTrip();
+    const trip = store.getFilteredTrip();
     if (!trip || !trip.legs.length) return;
     const idx = Math.max(0, trip.legs.findIndex((l) => l.id === store.state.playback.currentLegId));
     const nextIdx = Math.min(trip.legs.length - 1, Math.max(0, idx + delta));
@@ -136,7 +162,7 @@ async function bootstrap() {
   }
 
   function togglePlay() {
-    const trip = store.getActiveTrip();
+    const trip = store.getFilteredTrip();
     if (!trip || !trip.legs.length) return;
     const pb = store.state.playback;
     if (!pb.isPlaying && pb.progress01 >= 0.999) {
@@ -169,7 +195,7 @@ async function bootstrap() {
         store.setPlayback({ autoPlayNext: !store.state.playback.autoPlayNext });
       },
       onSeekGlobal(global01) {
-        const trip = store.getActiveTrip();
+        const trip = store.getFilteredTrip();
         if (!trip || !trip.legs.length) return;
         const mapped = mapGlobalProgressToLeg(trip.legs, global01);
         if (mapped.legId) {
@@ -253,6 +279,15 @@ async function bootstrap() {
       },
       onCloseMobileDrawer() {
         store.setUi({ mobileDrawerOpen: false });
+      },
+      getUnfilteredTrip() {
+        return store.getActiveTrip();
+      },
+      getAvailableYears() {
+        return store.getAvailableYears();
+      },
+      onSetTimelineFilter(patch) {
+        store.setTimelineFilter(patch);
       }
     }
   });
@@ -283,7 +318,7 @@ async function bootstrap() {
   }
 
   function syncAll(reason = 'update') {
-    const activeTrip = store.getActiveTrip();
+    const activeTrip = store.getFilteredTrip();
     const activeLeg = store.getActiveLeg();
     const pb = store.state.playback;
     const em = store.state.editMode;
@@ -316,7 +351,7 @@ async function bootstrap() {
     timeline.render(store.state, activeTrip, activeLeg);
     syncMapPlaybackOnly();
 
-    if (reason === 'init' || reason === 'trip-select' || reason === 'import') {
+    if (reason === 'init' || reason === 'trip-select' || reason === 'import' || reason === 'filter') {
       map.fitTripBounds();
     }
   }
@@ -471,7 +506,7 @@ async function bootstrap() {
 
     const pb = store.state.playback;
     if (pb.isPlaying) {
-      const trip = store.getActiveTrip();
+      const trip = store.getFilteredTrip();
       const legs = trip?.legs || [];
       const legIdx = legs.findIndex((l) => l.id === pb.currentLegId);
       const leg = legIdx >= 0 ? legs[legIdx] : legs[0];
@@ -506,11 +541,83 @@ async function bootstrap() {
     requestAnimationFrame(animationLoop);
   }
 
+  function enterStudio() {
+    if (landingViewEl) landingViewEl.classList.add('hidden');
+    if (appShellEl) appShellEl.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      map.resize();
+      map.fitTripBounds();
+    });
+  }
+
+  function exitToLanding() {
+    store.setPlayback({ isPlaying: false });
+    if (appShellEl) appShellEl.classList.add('hidden');
+    if (landingViewEl) landingViewEl.classList.remove('hidden');
+  }
+
+  async function handleLandingFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseLocationExport(text, file.name);
+      if (!parsed.trips || parsed.trips.length === 0) {
+        showToast(toastHostEl, 'Tidak ada segmen lokasi yang ditemukan di file ini');
+        return;
+      }
+      store.addImportedTrips(parsed.trips, { replace: false });
+      store.setTimelineFilter({ year: 'all', startDate: '', endDate: '', eventLegId: 'all' });
+      enterStudio();
+      showToast(toastHostEl, `Imported ${parsed.trips.length} trip (${parsed.stats.totalLegs} segmen)`);
+    } catch (err) {
+      showToast(toastHostEl, err?.message || 'Gagal membaca file Google Location Export');
+    }
+  }
+
+  btnBackLanding?.addEventListener('click', exitToLanding);
+  btnLandingStudio?.addEventListener('click', enterStudio);
+  btnLandingOpenStudio?.addEventListener('click', enterStudio);
+  btnLandingSample?.addEventListener('click', () => {
+    store.selectTrip(SAMPLE_TRIPS[0].id);
+    store.setTimelineFilter({ year: '2026', startDate: '', endDate: '', eventLegId: 'all' });
+    enterStudio();
+    store.setPlayback({ isPlaying: true });
+    showToast(toastHostEl, 'Memutar Sample 2026 (Jakarta → Bali)');
+  });
+
+  if (landingDropzone && landingFileInput) {
+    landingDropzone.addEventListener('click', () => landingFileInput.click());
+    landingDropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        landingFileInput.click();
+      }
+    });
+    landingFileInput.addEventListener('change', () => {
+      const f = landingFileInput.files?.[0];
+      if (f) handleLandingFile(f);
+      landingFileInput.value = '';
+    });
+    landingDropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      landingDropzone.classList.add('dragover');
+    });
+    landingDropzone.addEventListener('dragleave', () => {
+      landingDropzone.classList.remove('dragover');
+    });
+    landingDropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      landingDropzone.classList.remove('dragover');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) handleLandingFile(f);
+    });
+  }
+
   await store.init(SAMPLE_TRIPS);
   requestAnimationFrame(animationLoop);
   registerServiceWorker();
 
-  window.__wayflight = { store, map };
+  window.__wayflight = { store, map, enterStudio, exitToLanding };
 }
 
 bootstrap();
