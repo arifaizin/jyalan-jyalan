@@ -1,5 +1,5 @@
 import { SAMPLE_TRIPS } from './data/sampleTrips.js';
-import { parseLocationExport } from './parsers/googleLocationParser.js';
+import { parseLocationExportAsync } from './parsers/parseAsync.js';
 import { sampleLegAtProgress } from './map/geoMath.js';
 import { FlightyMapCanvas } from './map/mapCanvas.js';
 import { createTripStore } from './state/tripStore.js';
@@ -288,6 +288,9 @@ async function bootstrap() {
       },
       onSetTimelineFilter(patch) {
         store.setTimelineFilter(patch);
+      },
+      onRequestRerender() {
+        timeline.render(store.state, store.getFilteredTrip(), store.getActiveLeg());
       }
     }
   });
@@ -558,9 +561,10 @@ async function bootstrap() {
 
   async function handleLandingFile(file) {
     if (!file) return;
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+    showToast(toastHostEl, `Memproses ${file.name} (${sizeMb} MB) di background...`);
     try {
-      const text = await file.text();
-      const parsed = parseLocationExport(text, file.name);
+      const parsed = await parseLocationExportAsync(file, file.name);
       if (!parsed.trips || parsed.trips.length === 0) {
         showToast(toastHostEl, 'Tidak ada segmen lokasi yang ditemukan di file ini');
         return;

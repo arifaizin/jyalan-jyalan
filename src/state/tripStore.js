@@ -208,11 +208,9 @@ export function createTripStore() {
       activeTripId: state.activeTripId,
       activeLegId: state.activeLegId
     };
+    const approxLegCount = state.trips.reduce((acc, t) => acc + (t.legs?.length || 0), 0);
     try {
-      const serialized = JSON.stringify(snapshot);
-      if (serialized.length < 3_500_000) {
-        localStorage.setItem(STORAGE_KEY, serialized);
-      } else {
+      if (approxLegCount > 120) {
         localStorage.setItem(
           STORAGE_KEY,
           JSON.stringify({
@@ -222,6 +220,21 @@ export function createTripStore() {
             activeLegId: state.activeLegId
           })
         );
+      } else {
+        const serialized = JSON.stringify(snapshot);
+        if (serialized.length < 3_500_000) {
+          localStorage.setItem(STORAGE_KEY, serialized);
+        } else {
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              version: 1,
+              useIdb: true,
+              activeTripId: state.activeTripId,
+              activeLegId: state.activeLegId
+            })
+          );
+        }
       }
     } catch {
       try {

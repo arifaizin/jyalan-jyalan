@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v5';
+const CACHE_VERSION = 'jyalan-jyalan-v6';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
@@ -16,6 +16,8 @@ const APP_SHELL_ASSETS = [
   './src/data/worldCoastlines.js',
   './src/parsers/vehicleClassifier.js',
   './src/parsers/googleLocationParser.js',
+  './src/parsers/parserWorker.js',
+  './src/parsers/parseAsync.js',
   './src/map/geoMath.js',
   './src/map/vehicleIcons.js',
   './src/map/mapCanvas.js',

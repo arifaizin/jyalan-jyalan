@@ -1,5 +1,5 @@
 import { VEHICLE_META } from '../parsers/vehicleClassifier.js';
-import { parseLocationExport, detectExportFormat } from '../parsers/googleLocationParser.js';
+import { parseLocationExportAsync } from '../parsers/parseAsync.js';
 import { SAMPLE_TRIPS, SAMPLE_GOOGLE_TAKEOUT_JSON } from '../data/sampleTrips.js';
 import { getVehicleSvg } from '../map/vehicleIcons.js';
 import {
@@ -109,21 +109,14 @@ export function createImportAndStatsModal({ backdropEl, containerEl, callbacks }
     const dropzone = containerEl.querySelector('#import-dropzone');
     const fileInput = containerEl.querySelector('#import-file-input');
 
-    const handleRawInput = (rawText, fileName = '') => {
+    const handleRawInput = async (fileOrText, fileName = '') => {
       try {
-        let parsedInput = rawText;
-        if (typeof rawText === 'string' && rawText.trim().startsWith('{') || (typeof rawText === 'string' && rawText.trim().startsWith('['))) {
-          try {
-            parsedInput = JSON.parse(rawText);
-          } catch {
-            // Pass string through if parser handles it
-          }
-        }
-        const detected = detectExportFormat(parsedInput);
-        const result = parseLocationExport(rawText, fileName);
+        const dropzoneText = dropzone?.querySelector('strong');
+        if (dropzoneText) dropzoneText.textContent = 'Memproses file di background (Web Worker)...';
+        const result = await parseLocationExportAsync(fileOrText, fileName);
         if (!result || !Array.isArray(result.trips) || result.trips.length === 0) {
           renderImportModal({
-            error: `No valid multi-point legs found (detected format: ${result?.stats?.format || detected}).`
+            error: `No valid multi-point legs found (detected format: ${result?.stats?.format || 'unknown'}).`
           });
           return;
         }
@@ -131,7 +124,7 @@ export function createImportAndStatsModal({ backdropEl, containerEl, callbacks }
         renderImportModal({
           trips: imported || result.trips,
           stats: {
-            format: result.stats?.format || detected,
+            format: result.stats?.format || 'unknown',
             totalPoints: result.stats?.totalPoints || 0,
             totalLegs: result.stats?.totalLegs || 0,
             warnings: result.stats?.warnings || []
@@ -144,10 +137,7 @@ export function createImportAndStatsModal({ backdropEl, containerEl, callbacks }
 
     const handleFile = (file) => {
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => handleRawInput(String(reader.result || ''), file.name);
-      reader.onerror = () => renderImportModal({ error: 'Could not read selected file.' });
-      reader.readAsText(file);
+      handleRawInput(file, file.name);
     };
 
     dropzone.addEventListener('click', () => fileInput.click());

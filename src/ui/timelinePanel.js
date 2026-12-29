@@ -16,6 +16,9 @@ function toLocalDatetimeValue(isoString) {
 }
 
 export function createTimelinePanel({ rootEl, callbacks }) {
+  let visibleLimit = 40;
+  let lastScopeKey = '';
+
   function commitFieldChange(legId, field, rawValue) {
     if (!legId) return;
     if (field === 'startTime' || field === 'endTime') {
@@ -70,7 +73,11 @@ export function createTimelinePanel({ rootEl, callbacks }) {
       } else if (action === 'close-mobile-drawer') {
         callbacks.onCloseMobileDrawer?.();
       } else if (action === 'reset-filter') {
+        visibleLimit = 40;
         callbacks.onSetTimelineFilter?.({ year: 'all', startDate: '', endDate: '', eventLegId: 'all' });
+      } else if (action === 'load-more-legs') {
+        visibleLimit += 40;
+        callbacks.onRequestRerender?.();
       }
       return;
     }
@@ -174,7 +181,14 @@ export function createTimelinePanel({ rootEl, callbacks }) {
       if (legs.length === 0) {
         bodyHtml = `${filterBarHtml}<div class="drawer-scroll"><p style="color:var(--text-secondary)">Tidak ada segmen yang cocok dengan filter ini. Klik <strong>Reset</strong> atau ubah tahun/tanggal.</p></div>`;
       } else {
-        const cardsHtml = legs
+        const scopeKey = `${activeTrip?.id || ''}|${filter.year}|${filter.startDate}|${filter.endDate}|${filter.eventLegId}`;
+        if (scopeKey !== lastScopeKey) {
+          visibleLimit = 40;
+          lastScopeKey = scopeKey;
+        }
+        const visibleLegs = legs.slice(0, visibleLimit);
+        const remainingCount = Math.max(0, legs.length - visibleLegs.length);
+        const cardsHtml = visibleLegs
           .map((leg, index) => {
             const meta = VEHICLE_META[leg.vehicle] || VEHICLE_META.car;
             const isSelected = activeLeg && leg.id === activeLeg.id;
@@ -215,7 +229,11 @@ export function createTimelinePanel({ rootEl, callbacks }) {
             `;
           })
           .join('');
-        bodyHtml = `${filterBarHtml}<div class="drawer-scroll">${cardsHtml}</div>`;
+        const loadMoreHtml =
+          remainingCount > 0
+            ? `<div style="padding:10px 0 6px; text-align:center;"><button type="button" class="btn btn-ghost btn-sm" data-action="load-more-legs">Tampilkan ${Math.min(40, remainingCount)} lagi (${remainingCount} tersisa)</button></div>`
+            : '';
+        bodyHtml = `${filterBarHtml}<div class="drawer-scroll">${cardsHtml}${loadMoreHtml}</div>`;
       }
     } else {
       if (!activeLeg) {
