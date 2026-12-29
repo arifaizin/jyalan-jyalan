@@ -272,12 +272,12 @@ function stepCinematicFrame(exportMap, trip, fitView, rawT, showRecapCard) {
       isPlaying: true,
       followCamera: true,
       targetZoom,
-      cameraLerp: 0.24,
+      cameraLerp: 0.42,
     });
   }
 
-  if (typeof exportMap._render === 'function') {
-    exportMap._render();
+  if (typeof exportMap.render === 'function') {
+    exportMap.render();
   }
   return { mapped, routeProgress };
 }
@@ -293,6 +293,7 @@ export function createExportPreviewPlayer({
   showRecapCard = true,
   watermark = false,
   tilesEnabled = true,
+  viewOptions = null,
 }) {
   const previewScale = aspectRatio === '9:16' ? [360, 640] : aspectRatio === '1:1' ? [420, 420] : [560, 315];
   const [w, h] = previewScale;
@@ -305,6 +306,10 @@ export function createExportPreviewPlayer({
   document.body.appendChild(host);
 
   const exportMap = new FlightyMapCanvas(host);
+  exportMap.resize();
+  if (viewOptions && typeof exportMap.setViewOptions === 'function') {
+    exportMap.setViewOptions(viewOptions);
+  }
   exportMap.setTileLayerEnabled(Boolean(tilesEnabled));
   exportMap.setTrip(trip);
   const fitView = exportMap.getTripFitView();
@@ -364,6 +369,7 @@ export async function renderAndRecordTripVideo({
   showRecapCard = true,
   watermark = false,
   tilesEnabled = true,
+  viewOptions = null,
   mirrorCanvas = null,
   onProgress,
   signal,
@@ -393,6 +399,10 @@ export async function renderAndRecordTripVideo({
 
   try {
     exportMap = new FlightyMapCanvas(host);
+    exportMap.resize();
+    if (viewOptions && typeof exportMap.setViewOptions === 'function') {
+      exportMap.setViewOptions(viewOptions);
+    }
     exportMap.setTileLayerEnabled(Boolean(tilesEnabled));
     exportMap.setTrip(trip);
     const fitView = exportMap.getTripFitView();
@@ -420,6 +430,7 @@ export async function renderAndRecordTripVideo({
 
     const totalFrames = Math.max(30, Math.round(durationSec * fps));
     const frameIntervalMs = 1000 / fps;
+    const videoTrack = stream.getVideoTracks()[0];
 
     for (let f = 0; f <= totalFrames; f += 1) {
       if (signal?.aborted) {
@@ -436,6 +447,10 @@ export async function renderAndRecordTripVideo({
       }
 
       drawExportOverlays(outCtx, width, height, trip, mapped, routeProgress, rawT, showRecapCard, watermark);
+
+      if (videoTrack && typeof videoTrack.requestFrame === 'function') {
+        videoTrack.requestFrame();
+      }
 
       if (mirrorCanvas && mirrorCtx) {
         mirrorCtx.clearRect(0, 0, mirrorCanvas.width, mirrorCanvas.height);

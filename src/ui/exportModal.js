@@ -105,6 +105,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
         showRecapCard,
         watermark,
         tilesEnabled: Boolean(store.state.playback.tilesEnabled),
+        viewOptions: window.__wayflight?.map?.viewOptions || null,
         mirrorCanvas: previewCanvas,
         signal: abortCtrl.signal,
         onProgress: (p) => {
@@ -377,6 +378,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
         showRecapCard,
         watermark: tier === 'free',
         tilesEnabled: Boolean(store.state.playback.tilesEnabled),
+        viewOptions: window.__wayflight?.map?.viewOptions || null,
       });
       if (btnTogglePreview) btnTogglePreview.textContent = '⏸ Pause';
     }
