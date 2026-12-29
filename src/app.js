@@ -340,10 +340,11 @@ async function bootstrap() {
     containerEl: modalContainerEl,
     callbacks: {
       onImportTrips(trips) {
-        const added = store.addImportedTrips(trips, { replace: false });
+        const added = store.addImportedTrips(trips, { replace: true });
         if (added.length > 0) {
+          store.setTimelineFilter({ year: 'all', startDate: '', endDate: '', eventLegId: 'all' });
           map.fitTripBounds();
-          showToast(toastHostEl, `Imported ${added.length} trip(s)`);
+          showToast(toastHostEl, `Imported ${added.length} trip(s) (data lama diganti)`);
         }
         return added;
       }
@@ -609,10 +610,10 @@ async function bootstrap() {
         showToast(toastHostEl, 'Tidak ada segmen lokasi yang ditemukan di file ini');
         return;
       }
-      store.addImportedTrips(parsed.trips, { replace: false });
+      store.addImportedTrips(parsed.trips, { replace: true });
       store.setTimelineFilter({ year: 'all', startDate: '', endDate: '', eventLegId: 'all' });
       enterStudio();
-      showToast(toastHostEl, `Imported ${parsed.trips.length} trip (${parsed.stats.totalLegs} segmen)`);
+      showToast(toastHostEl, `Imported ${parsed.trips.length} trip (${parsed.stats.totalLegs} segmen) — data lama diganti`);
     } catch (err) {
       showToast(toastHostEl, err?.message || 'Gagal membaca file Google Location Export');
     }
