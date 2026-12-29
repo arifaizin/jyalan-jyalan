@@ -1,5 +1,6 @@
 const ALLOWED_STYLES = {
   dark_all: 'dark_all',
+  light_all: 'light_all',
   voyager: 'rastertiles/voyager',
 };
 

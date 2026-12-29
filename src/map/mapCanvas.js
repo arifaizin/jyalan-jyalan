@@ -139,8 +139,15 @@ export class FlightyMapCanvas {
     this.center = { lat: 15.0, lng: 112.0 };
     this.zoom = 2.6;
     this.tileLayerEnabled = false;
-    this.tileStyle = 'dark_all';
+    this.tileStyle = 'light_all';
     this._tileCache = new Map();
+    this.viewOptions = {
+      theme: 'light',
+      showHeatmap: false,
+      showVehicleIcon: false,
+      showLabels: true,
+      showCompass: true,
+    };
 
     // Trip & playback state
     this.trip = null;
@@ -387,6 +394,16 @@ export class FlightyMapCanvas {
 
   setTileLayerEnabled(enabled) {
     this.tileLayerEnabled = Boolean(enabled);
+    this.requestRender();
+  }
+
+  setViewOptions(patch = {}) {
+    Object.assign(this.viewOptions, patch);
+    const nextTileStyle = this.viewOptions.theme === 'dark' ? 'dark_all' : 'light_all';
+    if (nextTileStyle !== this.tileStyle) {
+      this.tileStyle = nextTileStyle;
+      this._tileCache.clear();
+    }
     this.requestRender();
   }
 
@@ -650,21 +667,41 @@ export class FlightyMapCanvas {
       this._drawDarkTiles(ctx);
     }
 
-    // 4. Subtle lat/lng radar graticule
-    this._drawGraticule(ctx);
+    // 4. Subtle lat/lng radar graticule (only in dark mode)
+    if (this.viewOptions.theme === 'dark') {
+      this._drawGraticule(ctx);
+    }
 
-    // 5. Major hub cities (subtly de-emphasized when active trip is shown)
-    this._drawMajorCities(ctx);
+    // 5. Optional Heatmap layer
+    if (this.viewOptions.showHeatmap && this.trip?.legs?.length) {
+      this._drawHeatmap(ctx);
+    }
 
-    // 6. Trip routes, origin/dest airport pills, trails, active vehicle & edit handles
+    // 6. Major hub cities
+    if (this.viewOptions.showLabels) {
+      this._drawMajorCities(ctx);
+    }
+
+    // 7. Trip routes, origin/dest airport pills, trails, active vehicle & edit handles
     if (this.trip?.legs?.length) {
       this._drawTrip(ctx);
+    }
+
+    // 8. Clean compass rose overlay (top-right)
+    if (this.viewOptions.showCompass) {
+      this._drawCompassRose(ctx);
     }
 
     ctx.restore();
   }
 
   _drawBackground(ctx) {
+    if (this.viewOptions.theme !== 'dark') {
+      ctx.fillStyle = '#DFE4E8';
+      ctx.fillRect(0, 0, this.width, this.height);
+      return;
+    }
+
     ctx.fillStyle = '#070B14';
     ctx.fillRect(0, 0, this.width, this.height);
 
@@ -686,8 +723,13 @@ export class FlightyMapCanvas {
     const worldSize = this._worldSize();
     const copies = worldSize < this.width * 1.4 ? [-1, 0, 1] : [0];
 
-    ctx.fillStyle = '#0E1729';
-    ctx.strokeStyle = 'rgba(71, 130, 196, 0.28)';
+    if (this.viewOptions.theme !== 'dark') {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+    } else {
+      ctx.fillStyle = '#0E1729';
+      ctx.strokeStyle = 'rgba(71, 130, 196, 0.28)';
+    }
     ctx.lineWidth = Math.max(0.8, Math.min(1.5, this.zoom * 0.25));
     ctx.lineJoin = 'round';
 
@@ -784,7 +826,11 @@ export class FlightyMapCanvas {
 
     const sub = ['a', 'b', 'c', 'd'][(x + y) % 4];
     const cartoPath =
-      this.tileStyle === 'voyager' ? 'rastertiles/voyager' : 'dark_all';
+      this.tileStyle === 'voyager'
+        ? 'rastertiles/voyager'
+        : this.tileStyle === 'light_all'
+          ? 'light_all'
+          : 'dark_all';
     const directUrl = `https://${sub}.basemaps.cartocdn.com/${cartoPath}/${z}/${x}/${y}.png`;
 
     const img = new Image();
@@ -814,6 +860,64 @@ export class FlightyMapCanvas {
       ? directUrl
       : `/api/tiles/${this.tileStyle}/${z}/${x}/${y}`;
     return entry;
+  }
+
+  _drawHeatmap(ctx) {
+    const legs = this.trip?.legs || [];
+    if (!legs.length) return;
+    ctx.save();
+    for (const leg of legs) {
+      const wps = leg.waypoints || [];
+      const stride = Math.max(1, Math.floor(wps.length / 8));
+      for (let i = 0; i < wps.length; i += stride) {
+        const p = this.latLngToScreen(wps[i].lat, wps[i].lng);
+        if (p.x < -60 || p.x > this.width + 60 || p.y < -60 || p.y > this.height + 60) continue;
+        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 34);
+        grad.addColorStop(0, 'rgba(236, 72, 153, 0.28)');
+        grad.addColorStop(0.5, 'rgba(244, 114, 182, 0.12)');
+        grad.addColorStop(1, 'rgba(244, 114, 182, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 34, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  _drawCompassRose(ctx) {
+    const cx = this.width - 48;
+    const cy = 48;
+    const r = 24;
+    const isLight = this.viewOptions.theme !== 'dark';
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
+    ctx.fillStyle = isLight ? 'rgba(255,255,255,0.82)' : 'rgba(7,11,20,0.72)';
+    ctx.fill();
+
+    // Tick marks
+    for (let i = 0; i < 24; i += 1) {
+      const ang = (i * Math.PI * 2) / 24;
+      const inner = i % 6 === 0 ? r - 6 : r - 3;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
+      ctx.lineTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
+      ctx.strokeStyle = isLight ? 'rgba(71,85,105,0.55)' : 'rgba(148,163,184,0.55)';
+      ctx.lineWidth = i % 6 === 0 ? 1.5 : 1;
+      ctx.stroke();
+    }
+
+    // Hot-pink north arrow
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 11);
+    ctx.lineTo(cx + 6, cy + 7);
+    ctx.lineTo(cx, cy + 3);
+    ctx.lineTo(cx - 6, cy + 7);
+    ctx.closePath();
+    ctx.fillStyle = '#E11D74';
+    ctx.fill();
+    ctx.restore();
   }
 
   _drawGraticule(ctx) {
@@ -1048,24 +1152,47 @@ export class FlightyMapCanvas {
         ctx.restore();
       }
 
-      // Draw animated vehicle marker
+      // Draw animated vehicle marker or clean pulsing pink dot
       if (
         Number.isFinite(vehiclePos.lat) &&
         Number.isFinite(vehiclePos.lng)
       ) {
         const vp = this.latLngToScreen(vehiclePos.lat, vehiclePos.lng);
-        const markerScale = Math.max(0.95, Math.min(1.2, 0.88 + this.zoom * 0.03));
-        drawVehicleMarker(ctx, vehicleType, vp.x, vp.y, heading, {
-          scale: markerScale,
-          color: activeStyle.color,
-          isHovered: this._hoveredVehicle,
-          isPlaying: Boolean(this.playback.isPlaying),
-        });
+        if (this.viewOptions.showVehicleIcon) {
+          const markerScale = Math.max(0.95, Math.min(1.2, 0.88 + this.zoom * 0.03));
+          drawVehicleMarker(ctx, vehicleType, vp.x, vp.y, heading, {
+            scale: markerScale,
+            color: this.viewOptions.theme === 'light' ? '#E11D74' : activeStyle.color,
+            isHovered: this._hoveredVehicle,
+            isPlaying: Boolean(this.playback.isPlaying),
+          });
+        } else {
+          // Clean TimelineVisualizer-style pulsing pink-white target ring
+          const accent = '#E11D74';
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(vp.x, vp.y, 24, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(225, 29, 116, 0.16)';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(vp.x, vp.y, 13, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(vp.x, vp.y, 8, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(vp.x, vp.y, 4, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+          ctx.restore();
+        }
       }
     }
 
     // Origin / Destination airport-style pill labels for active leg (plus trip start/end)
-    const activeLeg = legs.find((l) => l.id === activeId);
+    const activeLeg = this.viewOptions.showLabels ? legs.find((l) => l.id === activeId) : null;
     if (activeLeg) {
       const metrics = this._getLegMetrics(activeLeg);
       const path = metrics.renderedPath;

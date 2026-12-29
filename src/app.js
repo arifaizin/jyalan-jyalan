@@ -14,10 +14,13 @@ import { createImportAndStatsModal } from './ui/importAndStats.js';
 import { createExportVideoModal } from './ui/exportModal.js';
 import { createStoryPickerModal } from './ui/storyPickerModal.js';
 
-function getLegBasePlaybackMs(leg) {
+function getLegBasePlaybackMs(leg, totalLegs = 1) {
+  // Adaptive pacing so a full year (tens/hundreds of legs) plays smoothly in ~40-55s at 1x
+  if (totalLegs >= 120) return Math.max(180, Math.min(750, 48000 / totalLegs));
+  if (totalLegs >= 30) return Math.max(450, Math.min(1800, 42000 / totalLegs));
+  if (totalLegs >= 10) return Math.max(1100, Math.min(4000, 32000 / totalLegs));
   const realMs = Number.isFinite(leg?.durationMs) && leg.durationMs > 0 ? leg.durationMs : 15 * 60 * 1000;
-  // Scale real trip durations into crisp visual animation durations at 1x speed
-  return Math.max(8000, Math.min(45000, realMs / 180));
+  return Math.max(4000, Math.min(20000, realMs / 240));
 }
 
 function cloneForMap(trip) {
@@ -80,6 +83,11 @@ async function bootstrap() {
   const btnZoomOut = document.getElementById('btn-zoom-out');
   const btnFollowCamera = document.getElementById('btn-follow-camera');
   const btnToggleTiles = document.getElementById('btn-toggle-tiles');
+  const btnToggleTheme = document.getElementById('btn-toggle-theme');
+  const btnToggleHeatmap = document.getElementById('btn-toggle-heatmap');
+  const btnToggleVehicleMode = document.getElementById('btn-toggle-vehicle-mode');
+  const btnToggleLabels = document.getElementById('btn-toggle-labels');
+  const btnToggleCompass = document.getElementById('btn-toggle-compass');
 
   const editBannerEl = document.getElementById('map-edit-banner');
   const btnAddWpMode = document.getElementById('btn-add-wp-mode');
@@ -458,7 +466,40 @@ async function bootstrap() {
   btnToggleTiles.addEventListener('click', () => {
     const next = !store.state.playback.tilesEnabled;
     store.setPlayback({ tilesEnabled: next });
-    showToast(toastHostEl, next ? 'Dark map tiles enabled (when online)' : 'Offline vector mode');
+    showToast(toastHostEl, next ? 'Map tiles enabled (when online)' : 'Offline vector mode');
+  });
+
+  // Visual Layer Toggles (Light/Dark, Heatmap, Dot/Vehicle, Labels, Compass)
+  const syncLayerChip = (btn, active, onLabel, offLabel) => {
+    if (!btn) return;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+    if (onLabel && offLabel) btn.textContent = active ? onLabel : offLabel;
+  };
+  btnToggleTheme?.addEventListener('click', () => {
+    const nextLight = map.viewOptions.theme !== 'light';
+    map.setViewOptions({ theme: nextLight ? 'light' : 'dark' });
+    syncLayerChip(btnToggleTheme, nextLight, 'Light', 'Dark');
+  });
+  btnToggleHeatmap?.addEventListener('click', () => {
+    const next = !map.viewOptions.showHeatmap;
+    map.setViewOptions({ showHeatmap: next });
+    syncLayerChip(btnToggleHeatmap, next);
+  });
+  btnToggleVehicleMode?.addEventListener('click', () => {
+    const nextVehicle = !map.viewOptions.showVehicleIcon;
+    map.setViewOptions({ showVehicleIcon: nextVehicle });
+    syncLayerChip(btnToggleVehicleMode, nextVehicle, 'Vehicle', 'Dot');
+  });
+  btnToggleLabels?.addEventListener('click', () => {
+    const next = !map.viewOptions.showLabels;
+    map.setViewOptions({ showLabels: next });
+    syncLayerChip(btnToggleLabels, next);
+  });
+  btnToggleCompass?.addEventListener('click', () => {
+    const next = !map.viewOptions.showCompass;
+    map.setViewOptions({ showCompass: next });
+    syncLayerChip(btnToggleCompass, next);
   });
 
   btnAddWpMode.addEventListener('click', () => {
@@ -560,7 +601,7 @@ async function bootstrap() {
       const leg = legIdx >= 0 ? legs[legIdx] : legs[0];
 
       if (leg) {
-        const baseMs = getLegBasePlaybackMs(leg);
+        const baseMs = getLegBasePlaybackMs(leg, legs.length);
         const deltaProgress = (dtMs * pb.speedMultiplier) / baseMs;
         let nextProgress = pb.progress01 + deltaProgress;
 

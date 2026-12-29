@@ -2200,3 +2200,46 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================================================
+   Clean Floating Layer Toggles Bar
+   ========================================================= */
+.map-layer-toggles {
+  position: absolute;
+  left: 16px;
+  bottom: 92px;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  flex-wrap: wrap;
+}
+
+.layer-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.layer-chip.active {
+  border-color: #e11d74;
+  background: #e11d74;
+  color: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .map-layer-toggles {
+    left: 10px;
+    right: 10px;
+    bottom: 108px;
+    justify-content: center;
+  }
+}
