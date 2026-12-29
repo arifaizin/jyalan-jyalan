@@ -1,3 +1,4 @@
+import { VEHICLE_META } from './parsers/vehicleClassifier.js';
 import { SAMPLE_TRIPS } from './data/sampleTrips.js';
 import { parseLocationExportAsync } from './parsers/parseAsync.js';
 import { sampleLegAtProgress } from './map/geoMath.js';
@@ -291,6 +292,45 @@ async function bootstrap() {
       },
       onRequestRerender() {
         timeline.render(store.state, store.getFilteredTrip(), store.getActiveLeg());
+      },
+      async onResolvePlaceNames(legId) {
+        const trip = store.getActiveTrip();
+        const leg = trip?.legs?.find((l) => l.id === legId);
+        if (!leg || !leg.waypoints?.length) return;
+        const first = leg.waypoints[0];
+        const last = leg.waypoints[leg.waypoints.length - 1];
+        showToast(toastHostEl, 'Mencari nama tempat dari koordinat...');
+        const reverse = async (pt) => {
+          const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(pt.lat)}&lon=${encodeURIComponent(pt.lng)}&zoom=12&accept-language=id,en`;
+          const res = await fetch(url);
+          if (!res.ok) return '';
+          const data = await res.json();
+          const addr = data?.address || {};
+          return (
+            addr.aeroway ||
+            addr.city ||
+            addr.town ||
+            addr.county ||
+            addr.state_district ||
+            addr.state ||
+            data?.name ||
+            ''
+          );
+        };
+        try {
+          const [fromRes, toRes] = await Promise.all([reverse(first), reverse(last)]);
+          const nextFrom = fromRes || leg.fromName;
+          const nextTo = toRes || leg.toName;
+          const vLabel = VEHICLE_META[leg.vehicle]?.label || 'Trip';
+          store.updateLegFields(legId, {
+            fromName: nextFrom,
+            toName: nextTo,
+            title: `${vLabel}: ${nextFrom} → ${nextTo}`
+          });
+          showToast(toastHostEl, `Diperbarui: ${nextFrom} → ${nextTo}`);
+        } catch {
+          showToast(toastHostEl, 'Gagal mencari nama tempat (cek koneksi internet)');
+        }
       }
     }
   });

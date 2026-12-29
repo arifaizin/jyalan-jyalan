@@ -78,6 +78,8 @@ export function createTimelinePanel({ rootEl, callbacks }) {
       } else if (action === 'load-more-legs') {
         visibleLimit += 40;
         callbacks.onRequestRerender?.();
+      } else if (action === 'resolve-place-names') {
+        callbacks.onResolvePlaceNames?.(legId);
       }
       return;
     }
@@ -268,6 +270,9 @@ export function createTimelinePanel({ rootEl, callbacks }) {
             <div class="editor-section">
               <button type="button" id="btn-edit-route-map" class="btn ${isEditingOnMap ? 'btn-accent' : 'btn-primary'}" data-action="toggle-map-edit" data-leg-id="${escapeHtml(activeLeg.id)}">
                 ${isEditingOnMap ? 'Stop Editing Route on Map' : 'Edit Route on Map (Drag / Click)'}
+              </button>
+              <button type="button" id="btn-resolve-names" class="btn btn-ghost btn-xs" style="margin-top:6px;" data-action="resolve-place-names" data-leg-id="${escapeHtml(activeLeg.id)}">
+                &#128205; Cari Nama Tempat Otomatis (Online)
               </button>
 
               <div class="field-group">

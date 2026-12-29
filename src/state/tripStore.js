@@ -1,4 +1,6 @@
 import { computeLegMetrics } from '../map/geoMath.js';
+import { VEHICLE_META } from '../parsers/vehicleClassifier.js';
+import { findNearestCityName, isGooglePlaceId } from '../parsers/googleLocationParser.js';
 
 const STORAGE_KEY = 'wayflight_state_v1';
 const IDB_NAME = 'wayflight_db_v1';
@@ -73,12 +75,29 @@ export function recalculateLeg(leg) {
   const durationMs = Math.max(0, endMs - startMs);
   const avgSpeedKmh = durationMs > 0 ? (distanceMeters / 1000) / (durationMs / 3600000) : 0;
 
+  const firstWp = safeWaypoints[0];
+  const lastWp = safeWaypoints[safeWaypoints.length - 1];
+  const resolveLabel = (val, wp, fallback) => {
+    if (val && !isGooglePlaceId(val)) return val;
+    if (wp) {
+      const city = findNearestCityName(wp, 75);
+      if (city) return city;
+      return `${wp.lat.toFixed(2)}, ${wp.lng.toFixed(2)}`;
+    }
+    return fallback;
+  };
+  const resolvedFrom = resolveLabel(leg.fromName || firstWp?.label, firstWp, 'Origin');
+  const resolvedTo = resolveLabel(leg.toName || lastWp?.label, lastWp, 'Destination');
+  const titleHasPlaceId = !leg.title || /ChIJ[A-Za-z0-9_-]{10,}/.test(leg.title);
+  const vLabel = VEHICLE_META[leg.vehicle || 'car']?.label || 'Trip';
+  const resolvedTitle = titleHasPlaceId ? `${vLabel}: ${resolvedFrom} → ${resolvedTo}` : leg.title;
+
   return {
     ...leg,
     id: leg.id || makeId('leg'),
-    title: leg.title || `${leg.fromName || 'Origin'} → ${leg.toName || 'Destination'}`,
-    fromName: leg.fromName || safeWaypoints[0]?.label || 'Origin',
-    toName: leg.toName || safeWaypoints[safeWaypoints.length - 1]?.label || 'Destination',
+    title: resolvedTitle,
+    fromName: resolvedFrom,
+    toName: resolvedTo,
     vehicle: leg.vehicle || 'car',
     autoDetectedVehicle: leg.autoDetectedVehicle || leg.vehicle || 'car',
     confidence: Number.isFinite(leg.confidence) ? leg.confidence : 0.85,

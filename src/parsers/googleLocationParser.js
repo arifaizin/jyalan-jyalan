@@ -4,6 +4,26 @@ import {
   classifyGoogleActivity,
   inferVehicleFromKinematics,
 } from './vehicleClassifier.js';
+import { MAJOR_CITIES } from '../data/worldCoastlines.js';
+
+export function isGooglePlaceId(value) {
+  if (!value) return false;
+  return /^ChIJ[A-Za-z0-9_-]{10,}$/.test(String(value).trim());
+}
+
+export function findNearestCityName(point, maxKm = 75) {
+  if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return '';
+  let best = null;
+  let bestDistM = maxKm * 1000;
+  for (const city of MAJOR_CITIES) {
+    const d = haversineMeters(point, city);
+    if (d < bestDistM) {
+      bestDistM = d;
+      best = city;
+    }
+  }
+  return best ? best.name : '';
+}
 
 const VALID_VEHICLE_SET = new Set(VEHICLE_TYPES);
 const EARTH_RADIUS_M = 6371000;
@@ -235,11 +255,18 @@ function buildLeg({
 
   const finalWaypoints = fillWaypointTimestamps(cleanWaypoints, resolvedStartMs, resolvedEndMs);
 
-  const originLabel = (fromName || finalWaypoints[0].label || formatCoordLabel(finalWaypoints[0])).trim();
+  const rawOrigin = fromName || finalWaypoints[0].label || '';
+  const rawDest = toName || finalWaypoints[finalWaypoints.length - 1].label || '';
+  const originLabel = (
+    rawOrigin && !isGooglePlaceId(rawOrigin)
+      ? rawOrigin
+      : findNearestCityName(finalWaypoints[0], 75) || formatCoordLabel(finalWaypoints[0])
+  ).trim();
   const destLabel = (
-    toName ||
-    finalWaypoints[finalWaypoints.length - 1].label ||
-    formatCoordLabel(finalWaypoints[finalWaypoints.length - 1])
+    rawDest && !isGooglePlaceId(rawDest)
+      ? rawDest
+      : findNearestCityName(finalWaypoints[finalWaypoints.length - 1], 75) ||
+        formatCoordLabel(finalWaypoints[finalWaypoints.length - 1])
   ).trim();
 
   if (!finalWaypoints[0].label) finalWaypoints[0].label = originLabel;
@@ -511,7 +538,7 @@ function parseTimelineExport(data, warnings) {
       const coord = parseLatLngValue(top.placeLocation || seg.visit.placeLocation);
       if (coord) {
         totalPoints += 1;
-        const label = cleanSemanticVisitName(top) || top.placeId || '';
+        const label = cleanSemanticVisitName(top) || findNearestCityName(coord, 75) || '';
         if (label) {
           visits.push({ ...coord, startMs, endMs, label });
         }
