@@ -303,7 +303,7 @@ export function createTripStore() {
     const startBoundary = f.startDate ? Date.parse(`${f.startDate}T00:00:00`) : NaN;
     const endBoundary = f.endDate ? Date.parse(`${f.endDate}T23:59:59.999`) : NaN;
 
-    const filteredLegs = (trip.legs || []).filter((leg) => {
+    const matches = (leg) => {
       if (f.eventLegId && f.eventLegId !== 'all' && leg.id !== f.eventLegId) {
         return false;
       }
@@ -321,7 +321,16 @@ export function createTripStore() {
         return false;
       }
       return true;
-    });
+    };
+
+    let filteredLegs = (trip.legs || []).filter(matches);
+    // Safety net for legacy multi-trip imports: search across all trips if active trip has no matches
+    if (filteredLegs.length === 0 && state.trips.length > 1) {
+      filteredLegs = state.trips
+        .flatMap((t) => t.legs || [])
+        .filter(matches)
+        .sort((a, b) => Date.parse(a.startTime || 0) - Date.parse(b.startTime || 0));
+    }
 
     const totalDistanceMeters = filteredLegs.reduce((acc, l) => acc + (l.distanceMeters || 0), 0);
     const totalDurationMs = filteredLegs.reduce((acc, l) => acc + (l.durationMs || 0), 0);

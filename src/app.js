@@ -592,9 +592,12 @@ async function bootstrap() {
   function enterStudio() {
     if (landingViewEl) landingViewEl.classList.add('hidden');
     if (appShellEl) appShellEl.classList.remove('hidden');
+    map.resize();
+    map.fitTripBounds();
     requestAnimationFrame(() => {
       map.resize();
       map.fitTripBounds();
+      if (typeof map.render === 'function') map.render();
     });
   }
 
@@ -616,7 +619,25 @@ async function bootstrap() {
         return;
       }
       storyPicker.updateProgress({ pct: 100, stage: 'Selesai! Membuka pilihan animasi...' });
-      store.addImportedTrips(parsed.trips, { replace: true });
+      // Combine all imported segments from this file into one chronological timeline
+      // so Year Recap (e.g. 2026), Trip Highlights, Top Month, and Custom Dates always match on the map.
+      const combinedLegs = parsed.trips
+        .flatMap((t) => t.legs || [])
+        .sort((a, b) => Date.parse(a.startTime || 0) - Date.parse(b.startTime || 0));
+      const unifiedTrips =
+        parsed.trips.length > 1
+          ? [
+              {
+                id: `imported-${Date.now().toString(36)}`,
+                name: file.name.replace(/\.[^.]+$/, '') || 'Imported Timeline',
+                sourceFormat: parsed.stats?.format || 'semantic',
+                createdAt: new Date().toISOString(),
+                legs: combinedLegs,
+              },
+            ]
+          : parsed.trips;
+
+      store.addImportedTrips(unifiedTrips, { replace: true });
       store.setTimelineFilter({ year: 'all', startDate: '', endDate: '', eventLegId: 'all' });
 
       setTimeout(() => {
@@ -625,9 +646,14 @@ async function bootstrap() {
           trips: store.state.trips,
           stats: parsed.stats,
           onConfirm: (filterPatch, label) => {
-            store.setTimelineFilter(filterPatch);
             enterStudio();
+            store.setTimelineFilter(filterPatch);
             store.setPlayback({ isPlaying: true, progress01: 0 });
+            requestAnimationFrame(() => {
+              map.resize();
+              map.fitTripBounds();
+              if (typeof map.render === 'function') map.render();
+            });
             showToast(toastHostEl, `Memutar: ${label}`);
           },
           onChangeFile: () => {
@@ -650,9 +676,14 @@ async function bootstrap() {
       trips: [SAMPLE_TRIPS[0]],
       stats: { totalPoints: 28, totalLegs: SAMPLE_TRIPS[0].legs.length },
       onConfirm: (filterPatch, label) => {
-        store.setTimelineFilter(filterPatch);
         enterStudio();
+        store.setTimelineFilter(filterPatch);
         store.setPlayback({ isPlaying: true, progress01: 0 });
+        requestAnimationFrame(() => {
+          map.resize();
+          map.fitTripBounds();
+          if (typeof map.render === 'function') map.render();
+        });
         showToast(toastHostEl, `Memutar: ${label}`);
       },
       onChangeFile: () => {
