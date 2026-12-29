@@ -11,9 +11,13 @@ function getWorker() {
       type: 'module',
     });
     workerInstance.addEventListener('message', (event) => {
-      const { id, ok, result, error } = event.data || {};
+      const { id, type, pct, stage, ok, result, error } = event.data || {};
       const entry = pending.get(id);
       if (!entry) return;
+      if (type === 'progress') {
+        entry.onProgress?.({ pct: Number(pct) || 0, stage: stage || '' });
+        return;
+      }
       pending.delete(id);
       if (ok) entry.resolve(result);
       else entry.reject(new Error(error || 'Worker parse failed'));
@@ -31,21 +35,24 @@ function getWorker() {
 
 /**
  * Parses a File or raw string in a background Web Worker so large Google Location
- * exports never freeze the UI thread. Falls back to main-thread parsing if Workers
- * are unavailable.
+ * exports never freeze the UI thread. Reports progress via options.onProgress.
  */
-export async function parseLocationExportAsync(fileOrText, fileName = '') {
+export async function parseLocationExportAsync(fileOrText, fileName = '', { onProgress } = {}) {
   const worker = getWorker();
   const isFile = typeof File !== 'undefined' && fileOrText instanceof File;
 
   if (!worker) {
+    onProgress?.({ pct: 25, stage: 'Membaca file...' });
     const rawText = isFile ? await fileOrText.text() : String(fileOrText || '');
-    return parseLocationExport(rawText, fileName || (isFile ? fileOrText.name : ''));
+    onProgress?.({ pct: 65, stage: 'Mem-parse data lokasi...' });
+    const res = parseLocationExport(rawText, fileName || (isFile ? fileOrText.name : ''));
+    onProgress?.({ pct: 100, stage: 'Selesai!' });
+    return res;
   }
 
   return new Promise((resolve, reject) => {
     const id = nextRequestId++;
-    pending.set(id, { resolve, reject });
+    pending.set(id, { resolve, reject, onProgress });
     if (isFile) {
       worker.postMessage({ id, file: fileOrText, fileName: fileName || fileOrText.name });
     } else {

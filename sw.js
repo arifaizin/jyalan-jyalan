@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v8';
+const CACHE_VERSION = 'jyalan-jyalan-v9';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
@@ -26,6 +26,7 @@ const APP_SHELL_ASSETS = [
   './src/ui/playbackHud.js',
   './src/ui/importAndStats.js',
   './src/ui/exportModal.js',
+  './src/ui/storyPickerModal.js',
   './src/export/videoExporter.js',
   './src/vendor/qrcode.mjs',
 ];

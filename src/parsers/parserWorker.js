@@ -15,10 +15,16 @@ function downsampleWaypoints(waypoints, maxPts = MAX_WAYPOINTS_PER_LEG) {
 
 self.addEventListener('message', async (event) => {
   const { id, file, text, fileName = '' } = event.data || {};
+  const report = (pct, stage) => self.postMessage({ id, type: 'progress', pct, stage });
+
   try {
+    report(10, file ? `Membaca file ${fileName} (${(file.size / (1024 * 1024)).toFixed(1)} MB)...` : 'Membaca data teks...');
     const rawText = file ? await file.text() : String(text || '');
+
+    report(38, 'Mem-parse JSON & mendeteksi format Google Location...');
     const result = parseLocationExport(rawText, fileName);
 
+    report(75, 'Mengoptimalkan rute & menghitung statistik perjalanan...');
     if (result && Array.isArray(result.trips)) {
       let downsampledCount = 0;
       for (const trip of result.trips) {
@@ -37,10 +43,12 @@ self.addEventListener('message', async (event) => {
       }
     }
 
-    self.postMessage({ id, ok: true, result });
+    report(95, 'Menyiapkan pilihan cerita & filter tahun...');
+    self.postMessage({ id, type: 'done', ok: true, result });
   } catch (err) {
     self.postMessage({
       id,
+      type: 'done',
       ok: false,
       error: err?.message || 'Failed to parse location export in worker',
     });

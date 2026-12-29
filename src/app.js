@@ -12,6 +12,7 @@ import {
 import { createTimelinePanel } from './ui/timelinePanel.js';
 import { createImportAndStatsModal } from './ui/importAndStats.js';
 import { createExportVideoModal } from './ui/exportModal.js';
+import { createStoryPickerModal } from './ui/storyPickerModal.js';
 
 function getLegBasePlaybackMs(leg) {
   const realMs = Number.isFinite(leg?.durationMs) && leg.durationMs > 0 ? leg.durationMs : 15 * 60 * 1000;
@@ -69,6 +70,7 @@ async function bootstrap() {
   const btnExportVideo = document.getElementById('btn-export-video');
   const btnExportJson = document.getElementById('btn-export-json');
   const exportModalHostEl = document.getElementById('export-modal-host');
+  const storyModalHostEl = document.getElementById('story-modal-host');
   const btnInstallPwa = document.getElementById('btn-install-pwa');
   const btnToggleDrawer = document.getElementById('btn-toggle-drawer');
   const drawerDragHandle = document.getElementById('drawer-drag-handle');
@@ -334,6 +336,8 @@ async function bootstrap() {
       }
     }
   });
+
+  const storyPicker = createStoryPickerModal({ modalHost: storyModalHostEl });
 
   const modals = createImportAndStatsModal({
     backdropEl: modalBackdropEl,
@@ -602,20 +606,37 @@ async function bootstrap() {
 
   async function handleLandingFile(file) {
     if (!file) return;
-    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-    showToast(toastHostEl, `Memproses ${file.name} (${sizeMb} MB) di background...`);
+    storyPicker.showProgress(file.name, file.size);
     try {
-      const parsed = await parseLocationExportAsync(file, file.name);
+      const parsed = await parseLocationExportAsync(file, file.name, {
+        onProgress: (p) => storyPicker.updateProgress(p)
+      });
       if (!parsed.trips || parsed.trips.length === 0) {
-        showToast(toastHostEl, 'Tidak ada segmen lokasi yang ditemukan di file ini');
+        storyPicker.showError('Tidak ada segmen lokasi yang ditemukan di file ini.');
         return;
       }
+      storyPicker.updateProgress({ pct: 100, stage: 'Selesai! Membuka pilihan animasi...' });
       store.addImportedTrips(parsed.trips, { replace: true });
       store.setTimelineFilter({ year: 'all', startDate: '', endDate: '', eventLegId: 'all' });
-      enterStudio();
-      showToast(toastHostEl, `Imported ${parsed.trips.length} trip (${parsed.stats.totalLegs} segmen) — data lama diganti`);
+
+      setTimeout(() => {
+        storyPicker.showPicker({
+          fileName: file.name,
+          trips: store.state.trips,
+          stats: parsed.stats,
+          onConfirm: (filterPatch, label) => {
+            store.setTimelineFilter(filterPatch);
+            enterStudio();
+            store.setPlayback({ isPlaying: true, progress01: 0 });
+            showToast(toastHostEl, `Memutar: ${label}`);
+          },
+          onChangeFile: () => {
+            landingFileInput?.click();
+          }
+        });
+      }, 220);
     } catch (err) {
-      showToast(toastHostEl, err?.message || 'Gagal membaca file Google Location Export');
+      storyPicker.showError(err?.message || 'Gagal membaca file Google Location Export');
     }
   }
 
@@ -624,10 +645,20 @@ async function bootstrap() {
   btnLandingOpenStudio?.addEventListener('click', enterStudio);
   btnLandingSample?.addEventListener('click', () => {
     store.selectTrip(SAMPLE_TRIPS[0].id);
-    store.setTimelineFilter({ year: '2026', startDate: '', endDate: '', eventLegId: 'all' });
-    enterStudio();
-    store.setPlayback({ isPlaying: true });
-    showToast(toastHostEl, 'Memutar Sample 2026 (Jakarta → Bali)');
+    storyPicker.showPicker({
+      fileName: 'Sample Timeline (2025–2026)',
+      trips: [SAMPLE_TRIPS[0]],
+      stats: { totalPoints: 28, totalLegs: SAMPLE_TRIPS[0].legs.length },
+      onConfirm: (filterPatch, label) => {
+        store.setTimelineFilter(filterPatch);
+        enterStudio();
+        store.setPlayback({ isPlaying: true, progress01: 0 });
+        showToast(toastHostEl, `Memutar: ${label}`);
+      },
+      onChangeFile: () => {
+        landingFileInput?.click();
+      }
+    });
   });
 
   if (landingDropzone && landingFileInput) {
