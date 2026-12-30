@@ -219,6 +219,9 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
       return;
     }
 
+    // Studio playback behind the dialog starves the preview and the export on long trips.
+    store.setPlayback({ isPlaying: false });
+
     const alreadyPaid = isTripExportPaid(trip.id);
 
     modalHost.innerHTML = `
