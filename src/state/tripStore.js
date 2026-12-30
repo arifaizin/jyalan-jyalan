@@ -299,7 +299,8 @@ export function createTripStore() {
       Boolean(f.endDate) ||
       (f.eventLegId && f.eventLegId !== 'all');
 
-    if (!hasFilter) return trip;
+    const storyTitle = f.title;
+    if (!hasFilter) return storyTitle ? { ...trip, storyTitle } : trip;
 
     const startBoundary = f.startDate ? Date.parse(`${f.startDate}T00:00:00`) : NaN;
     const endBoundary = f.endDate ? Date.parse(`${f.endDate}T23:59:59.999`) : NaN;
@@ -338,6 +339,7 @@ export function createTripStore() {
 
     return {
       ...trip,
+      storyTitle,
       legs: filteredLegs,
       totalDistanceMeters,
       totalDurationMs
@@ -345,7 +347,8 @@ export function createTripStore() {
   }
 
   function setTimelineFilter(patch) {
-    Object.assign(state.timelineFilter, patch);
+    // The title belongs to one choice in the story picker; any other filter change drops it.
+    Object.assign(state.timelineFilter, { title: '' }, patch);
     const filtered = getFilteredTrip();
     if (filtered && filtered.legs.length > 0) {
       const stillExists = filtered.legs.some((l) => l.id === state.activeLegId);

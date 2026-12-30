@@ -276,6 +276,60 @@ export async function runParserTests() {
       },
     },
     {
+      name: 'buildJourney spends more time around a destination than on the flights there',
+      fn: async () => {
+        const [home, city, beach] = [[-6.9, 107.6], [-5.1, 119.5], [-4.9, 119.6]];
+        let clock = Date.parse('2026-07-01T00:00:00Z');
+        const go = (a, b, vehicle, distanceMeters) => {
+          const startTime = new Date(clock).toISOString();
+          clock += 2 * 3600000;
+          const endTime = new Date(clock).toISOString();
+          clock += 10 * 3600000;
+          return { vehicle, distanceMeters, startTime, endTime, waypoints: [a, b].map(([lat, lng]) => ({ lat, lng })) };
+        };
+        const legs = [
+          go(home, city, 'plane', 1400000),
+          go(city, beach, 'car', 30000), go(beach, city, 'car', 30000),
+          go(city, beach, 'car', 30000), go(beach, city, 'car', 30000),
+          go(city, home, 'plane', 1400000),
+        ];
+        const { nodes } = buildJourney({ legs }, { durationSec: 30, width: 400, height: 711 });
+        const seconds = { plane: 0, car: 0 };
+        nodes.slice(1).forEach((n, i) => {
+          if (n.m - nodes[i].m > 1) seconds[n.vehicle] += n.t - nodes[i].t;
+        });
+        assert(seconds.car > seconds.plane, `Drives ${seconds.car} s, flights ${seconds.plane} s`);
+      },
+    },
+    {
+      name: 'buildJourney colours an outing the same there and back',
+      fn: async () => {
+        const [home, bangkok, kl, penang] = [[-6.9, 107.6], [13.7, 100.7], [3.1, 101.7], [5.4, 100.3]];
+        let clock = Date.parse('2026-03-01T00:00:00Z');
+        const go = (a, b, restDays) => {
+          const startTime = new Date(clock).toISOString();
+          const endTime = new Date(clock + 3 * 3600000).toISOString();
+          clock += 3 * 3600000 + restDays * 86400000;
+          return { vehicle: 'plane', distanceMeters: 1e6, startTime, endTime, waypoints: [a, b].map(([lat, lng]) => ({ lat, lng })) };
+        };
+        const size = { durationSec: 30, width: 400, height: 711 };
+        const malaysia = () => [go(home, kl, 3), go(kl, penang, 3), go(penang, home, 20)];
+        const groupsOf = (legs) => {
+          const { nodes } = buildJourney({ legs }, size);
+          return legs.map((leg) => {
+            const end = Date.parse(leg.endTime);
+            return nodes.find((n) => n.ms === end).group;
+          });
+        };
+        const year = groupsOf([go(home, bangkok, 4), go(bangkok, home, 20), ...malaysia()]);
+        assert(year.join() === '0,0,1,1,1', `One colour per outing, got ${year}`);
+        const oneWay = groupsOf([go(home, kl, 3), go(kl, penang, 3), go(penang, bangkok, 3)]);
+        assert(oneWay.join() === '0,1,2', `One-way trip by destination, got ${oneWay}`);
+        const single = groupsOf(malaysia());
+        assert(single[0] !== single[1] && single[1] === single[2], `Single outing by destination, got ${single}`);
+      },
+    },
+    {
       name: 'buildJourney unwraps the antimeridian and survives a trip without movement',
       fn: async () => {
         const size = { durationSec: 15, width: 400, height: 400 };
@@ -291,6 +345,9 @@ export async function runParserTests() {
         const still = buildJourney({ legs: [leg([1, 1], [1, 1])] }, size).frameAt(7);
         assert(Object.values(still.camera).every(Number.isFinite), 'Camera must stay finite');
         assert(defaultJourneyTitle({ name: 'Bali', legs: [leg([1, 1], [1, 1])] }) === 'Bali', 'Short trip keeps its name');
+        const upload = { name: 'Timeline', licenseKey: 'x', legs: [leg([1, 1], [1, 1])] };
+        assert(defaultJourneyTitle(upload) === 'Jalan-Jalan 2026', 'An upload is not called after its file');
+        assert(defaultJourneyTitle({ ...upload, storyTitle: 'Hari Terjauh 2026' }) === 'Hari Terjauh 2026', 'The picked story names it');
       },
     },
     {

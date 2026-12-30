@@ -154,6 +154,7 @@ function buildYearStories(allLegs, year) {
   const tripHighlight = {
     id: `trip-${year}`,
     title: 'Perjalanan terjauh',
+    videoTitle: `Perjalanan Terjauh ${year}`,
     subtitle: `${formatShortDate(cStart)} – ${formatShortDate(cEnd)}`,
     distanceMeters: bestClusterDist,
     legs: bestCluster,
@@ -189,6 +190,7 @@ function buildYearStories(allLegs, year) {
     ? {
         id: `month-${year}`,
         title: 'Bulan tersibuk',
+        videoTitle: `Jalan-Jalan ${formatMonthYear(topM.y, topM.m)}`,
         subtitle: formatMonthYear(topM.y, topM.m),
         distanceMeters: topMDist,
         legs: topM.legs,
@@ -226,6 +228,7 @@ function buildYearStories(allLegs, year) {
     ? {
         id: `day-${year}`,
         title: 'Hari terjauh',
+        videoTitle: `Hari Terjauh ${year}`,
         subtitle: new Date(`${bestDayKey}T00:00:00`).toLocaleDateString('id-ID', {
           day: 'numeric',
           month: 'short',
@@ -462,7 +465,7 @@ export function createStoryPickerModal({ modalHost }) {
           const st = stories.find((s) => s.id === btn.dataset.storyId);
           if (st) {
             close();
-            onConfirm?.(st.filter, st.title);
+            onConfirm?.({ ...st.filter, title: st.videoTitle });
           }
         });
       });
@@ -471,16 +474,14 @@ export function createStoryPickerModal({ modalHost }) {
         if (!onThisDayLegs.length) return;
         close();
         onConfirm?.(
-          { year: 'all', startDate: '', endDate: '', eventLegId: onThisDayLegs[0].id },
-          'Hari ini, dulu'
+          { year: 'all', startDate: '', endDate: '', eventLegId: onThisDayLegs[0].id, title: 'Hari Ini, Dulu' }
         );
       });
 
       modalHost.querySelector('#btn-story-life-in-motion')?.addEventListener('click', () => {
         close();
         onConfirm?.(
-          { year: 'all', startDate: '', endDate: '', eventLegId: 'all' },
-          'Semua tahun'
+          { year: 'all', startDate: '', endDate: '', eventLegId: 'all', title: 'Semua Jalan-Jalanku' }
         );
       });
 
@@ -488,15 +489,14 @@ export function createStoryPickerModal({ modalHost }) {
         if (showCustomDates && (customStart || customEnd)) {
           close();
           onConfirm?.(
-            { year: 'all', startDate: customStart, endDate: customEnd, eventLegId: 'all' },
-            `${customStart || '...'} – ${customEnd || '...'}`
+            { year: 'all', startDate: customStart, endDate: customEnd, eventLegId: 'all' }
           );
           return;
         }
         const st = stories.find((s) => s.id === selectedStoryId) || stories[0];
         if (st) {
           close();
-          onConfirm?.(st.filter, st.title);
+          onConfirm?.({ ...st.filter, title: st.videoTitle });
         }
       });
     }

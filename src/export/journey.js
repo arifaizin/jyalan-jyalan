@@ -4,13 +4,18 @@ const EARTH_CIRCUMFERENCE_M = 40075016;
 const TILE = 512; // MapLibre zoom convention: the world is 512 px wide at zoom 0
 const GRID_FPS = 30;
 const PACING_EXPONENT = 0.7;
+const FLIGHT_PACE = 0.3; // flights are long but there is little to see
+const FLIGHT_MAX_SEC = 2.5;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const HIDE_CELL_DEG = 0.02;
 const HIDE_RADIUS_M = 2500; // reaches past the corner of a cell, 1.6 km from its middle
-const STAY_SHARE = 0.45; // most of the travel time that new destinations may take together
+const STAY_SHARE = 0.65; // most of the travel time that new destinations may take together
 const STAY_MIN_SEC = 1.6; // shorter than this and the zoom-in has no time to land
-const STAY_MAX_SEC = 3.2;
+const STAY_AVERAGE_SEC = 2.4; // sets how many destinations fit, and leaves time to move around in them
+const STAY_LEG_MAX_SEC = 4; // most a stay may grow for each trip around the destination
+const ARRIVAL_SEC = 0.6; // rest on arrival while the camera moves in
+const HOP_ENOUGH_SEC = 3; // with few destinations, travel beyond this is better spent there
 const HOP_MIN_SEC = 1; // travel between two stays, so the camera can pull back and move in again
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -139,7 +144,7 @@ function planLegs(trip) {
       };
     })
     .filter((leg) => leg.path.length);
-  if (!legs.length) return { legs, visits: [] };
+  if (!legs.length) return { legs, visits: [], home: -1 };
 
   // Endpoints closer than this count as the same place (500 m in a city, 40 km across a country).
   const box = bounds(
@@ -161,6 +166,7 @@ function planLegs(trip) {
   legs.forEach((leg, i) => {
     const from = placeOf(leg.path[0]);
     const to = placeOf(leg.path[leg.path.length - 1]);
+    leg.to = to;
     const link = from < to ? `${from}-${to}` : `${to}-${from}`;
     const repeats = timesLinked.get(link) || 0;
     timesLinked.set(link, repeats + 1);
@@ -170,7 +176,7 @@ function planLegs(trip) {
     // Missing data between legs: give the jump screen time, but do not count it as distance.
     const gap = prev ? haversineMeters(prev.path[prev.path.length - 1], leg.path[0]) : 0;
     leg.gapWeight = gap > 1000 ? pace * Math.pow(gap, PACING_EXPONENT) : 0;
-    leg.weight = pace * Math.pow(Math.max(1, leg.meters), PACING_EXPONENT);
+    leg.weight = pace * Math.pow(Math.max(1, leg.meters), PACING_EXPONENT) * (leg.vehicle === 'plane' ? FLIGHT_PACE : 1);
 
     const visit = visits[visits.length - 1];
     if (to !== here) {
@@ -183,7 +189,41 @@ function planLegs(trip) {
       visit.leftMs = leg.endMs;
     }
   });
-  return { legs, visits };
+  return { legs, visits, home: findHome(legs, placeOf(legs[0].path[0])) };
+}
+
+/**
+ * Where a round trip starts and ends, or else the place that holds most of the time between legs.
+ * A one-way trip has no home (-1).
+ */
+function findHome(legs, start) {
+  if (legs[legs.length - 1].to === start) return start;
+  const timeAt = new Map();
+  let total = 0;
+  for (let i = 0; i < legs.length - 1; i += 1) {
+    const time = Math.max(0, legs[i + 1].startMs - legs[i].endMs) || 0;
+    timeAt.set(legs[i].to, (timeAt.get(legs[i].to) || 0) + time);
+    total += time;
+  }
+  return [...timeAt.keys()].find((place) => timeAt.get(place) > total / 2) ?? -1;
+}
+
+/** Numbers the outings: from leaving home, past at least one stay, until back home. Returns how many. */
+function numberOutings(legs, home, stayArrivals) {
+  let outing = 0;
+  let hasStay = false;
+  legs.forEach((leg, i) => {
+    leg.outing = outing;
+    if (stayArrivals.has(i)) hasStay = true;
+    if (hasStay && leg.to === home) {
+      outing += 1;
+      hasStay = false;
+    }
+  });
+  const count = hasStay ? outing + 1 : outing;
+  // Moving about after the last return does not start a new outing.
+  legs.forEach((leg) => (leg.outing = Math.min(leg.outing, Math.max(0, count - 1))));
+  return count;
 }
 
 /**
@@ -191,7 +231,7 @@ function planLegs(trip) {
  * new destination gets a fixed stay of its own. Longitudes are unwrapped across the antimeridian.
  */
 function layOutTrack(trip, tStart, tEnd) {
-  const { legs, visits } = planLegs(trip);
+  const { legs, visits, home } = planLegs(trip);
   const nodes = [];
   const moves = [];
   const stays = [];
@@ -199,19 +239,27 @@ function layOutTrack(trip, tStart, tEnd) {
 
   const span = legs[legs.length - 1].endMs - legs[0].startMs || 0;
   const minStay = clamp(span * 0.002, HOUR_MS / 3, 6 * HOUR_MS); // skips rest stops and transfers
-  const stayTime = (tEnd - tStart) * STAY_SHARE;
+  const playTime = tEnd - tStart;
   // The final destination has no departure to measure its length by.
   const newPlaces = visits.filter(
     (v) => v.isNew && (v.leftMs - v.arrivedMs >= minStay || v.last === legs.length - 1)
   );
   const chosen = [...newPlaces]
     .sort((a, b) => b.leftMs - b.arrivedMs - (a.leftMs - a.arrivedMs))
-    .slice(0, Math.floor(stayTime / STAY_MIN_SEC))
+    .slice(0, Math.max(1, Math.floor((playTime * STAY_SHARE) / STAY_AVERAGE_SEC)))
     .sort((a, b) => a.arrival - b.arrival);
-  const staySec = Math.min(STAY_MAX_SEC, stayTime / (chosen.length || 1));
 
   const sumWeights = (list) => list.reduce((sum, l) => sum + l.gapWeight + l.weight, 0);
-  const travelTime = tEnd - tStart - staySec * chosen.length;
+  // Every destination gets the minimum; the more there is to retrace, the more of the rest it gets.
+  const aroundOf = (v) => legs.slice(v.arrival + 1, v.last + 1);
+  const stayTime = Math.max(playTime * STAY_SHARE, playTime - HOP_ENOUGH_SEC * (chosen.length + 1));
+  const spare = Math.max(0, stayTime - STAY_MIN_SEC * chosen.length);
+  const allAround = sumWeights(chosen.flatMap(aroundOf)) || 1;
+  for (const v of chosen) {
+    const around = aroundOf(v);
+    v.sec = STAY_MIN_SEC + Math.min(STAY_LEG_MAX_SEC * around.length, (spare * sumWeights(around)) / allAround);
+  }
+  const travelTime = playTime - chosen.reduce((sum, v) => sum + v.sec, 0);
   // Travel before, between and after the stays.
   const hops = [...chosen, null]
     .map((v, i) => legs.slice(i ? chosen[i - 1].last + 1 : 0, v ? v.arrival + 1 : legs.length))
@@ -227,12 +275,30 @@ function layOutTrack(trip, tStart, tEnd) {
     const rate = stretch ? HOP_MIN_SEC / sumWeights(hop) : canStretch ? longTime / longWeight : evenRate;
     hop.forEach((leg) => rates.set(leg, rate));
   }
+  // Time beyond the limit for flights goes to the travel on the ground, or else to the stays.
+  const secondsOf = (list) => list.reduce((sum, l) => sum + (l.gapWeight + l.weight) * rates.get(l), 0);
+  const travelled = [...rates.keys()];
+  const ground = travelled.filter((l) => l.vehicle !== 'plane');
+  if (ground.length || chosen.length) {
+    let freed = 0;
+    for (const leg of travelled) {
+      const excess = leg.vehicle === 'plane' ? leg.weight * rates.get(leg) - FLIGHT_MAX_SEC : 0;
+      if (excess <= 0) continue;
+      freed += excess + (leg.gapWeight * rates.get(leg) * excess) / (excess + FLIGHT_MAX_SEC);
+      rates.set(leg, FLIGHT_MAX_SEC / leg.weight);
+    }
+    const onGround = secondsOf(ground);
+    if (onGround > 0) ground.forEach((leg) => rates.set(leg, rates.get(leg) * (1 + freed / onGround)));
+    else chosen.forEach((v) => (v.sec += freed / chosen.length));
+  }
 
   let t = tStart;
   let meters = 0;
   let ms = null;
   let vehicle = legs[0].vehicle;
-  // Colour group: the way to a destination and the stay there. Without stays, every leg is its own.
+  // Colour group: a whole outing, there and back. A single outing is split by destination instead,
+  // and without stays every leg is its own.
+  const byOuting = numberOutings(legs, home, new Set(chosen.map((v) => v.arrival))) > 1;
   let group = 0;
   function addNode(p, time, m, stay) {
     const pos = project(p.lat, p.lng);
@@ -243,6 +309,7 @@ function layOutTrack(trip, tStart, tEnd) {
   }
   function addLeg(leg, rate, stay) {
     vehicle = leg.vehicle;
+    if (byOuting) group = leg.outing;
     t += leg.gapWeight * rate;
     const from = t;
     leg.path.forEach((p, i) => {
@@ -262,21 +329,22 @@ function layOutTrack(trip, tStart, tEnd) {
       continue;
     }
     // Rest on arrival while the camera moves in, then replay the movement around the destination.
-    const stay = { from: t, to: t + staySec };
+    const stay = { from: t, to: t + visit.sec };
     const arrivedAt = legs[i].path[legs[i].path.length - 1];
-    const around = legs.slice(i + 1, visit.last + 1);
+    const around = aroundOf(visit);
     addNode(arrivedAt, visit.arrivedMs, meters, stay);
     if (around.length) {
-      t += staySec * 0.35;
+      t += ARRIVAL_SEC;
       addNode(arrivedAt, visit.arrivedMs, meters, stay);
-      const rate = (staySec * 0.65) / sumWeights(around);
+      const rate = (visit.sec - ARRIVAL_SEC) / sumWeights(around);
       around.forEach((leg) => addLeg(leg, rate, stay));
     }
     t = stay.to;
     const { path } = legs[visit.last];
     addNode(path[path.length - 1], visit.leftMs, meters, stay);
     stays.push(stay);
-    group += 1;
+    // The way back keeps the colour of the last destination.
+    if (stays.length < chosen.length) group += 1;
     i = visit.last;
   }
   const start = legs[0].path[0];
@@ -343,8 +411,8 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
     ? { top: 50, bottom: height - 200, side: 30 }
     : { top: 40, bottom: height - 145, side: 36 });
   const safeJourney = tall
-    ? { top: 110, bottom: height - 150, side: 56 }
-    : { top: 95, bottom: height - 135, side: 60 };
+    ? { top: 110, bottom: height - 200, side: 56 }
+    : { top: 95, bottom: height - 160, side: 60 };
 
   const fit = (b, safe, maxZoom) => {
     const spanX = Math.max(1e-9, b.maxX - b.minX);
@@ -501,8 +569,9 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
   };
 }
 
-/** "Jalan-Jalan 2026" for long recaps, otherwise the trip's own name. */
+/** The story that was picked, "Jalan-Jalan 2026" for recaps and imported files, or the trip's own name. */
 export function defaultJourneyTitle(trip) {
+  if (trip?.storyTitle) return trip.storyTitle;
   let first = Infinity;
   let last = -Infinity;
   for (const leg of trip?.legs || []) {
@@ -511,7 +580,8 @@ export function defaultJourneyTitle(trip) {
       if (time > last) last = time;
     }
   }
-  if (last - first > 60 * DAY_MS) {
+  // An imported trip is named after its file, usually just "Timeline".
+  if (last - first > 60 * DAY_MS || (trip?.licenseKey && last > first)) {
     const [y0, y1] = [new Date(first).getFullYear(), new Date(last).getFullYear()];
     return `Jalan-Jalan ${y0 === y1 ? y0 : `${y0}–${y1}`}`;
   }

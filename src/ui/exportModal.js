@@ -361,7 +361,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                   <span>Warna rute (Pro)</span>
                   <select id="export-colors" class="select-control">
                     <option value="single" selected>Satu warna</option>
-                    <option value="destinations">Per destinasi</option>
+                    <option value="destinations">Per perjalanan</option>
                   </select>
                 </label>
               </div>
@@ -397,7 +397,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                       <strong>Export Pro</strong>
                       <span class="tier-price pro-price" id="pro-price">${formatRupiah(EXPORT_PRICE_IDR)}</span>
                     </div>
-                    <p>Tanpa watermark • 1080p/4K, 60 fps • Gaya Tiket, warna per destinasi &amp; foto penanda</p>
+                    <p>Tanpa watermark • 1080p/4K, 60 fps • Gaya Tiket, warna per perjalanan &amp; foto penanda</p>
                   </div>
                 </label>
               </div>
