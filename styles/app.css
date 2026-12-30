@@ -1528,6 +1528,19 @@ select {
   font-weight: 700;
 }
 
+.btn-export-cta:not(.btn-primary) {
+  margin-top: 8px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.btn-export-cta:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
 @media (max-width: 560px) {
   .export-tier-grid,
   .export-options-row {

@@ -496,9 +496,9 @@ async function requirePro(licenseKey) {
   if (!(await hasPro(licenseKey))) throw new Error('Pembayaran untuk file ini belum ditemukan.');
 }
 
-/** Recap poster as a 9:16 canvas. */
-export async function createTripPoster({ trip, title, look, licenseKey, watermark = false, width = 2160 }) {
-  if (!watermark) await requirePro(licenseKey);
+/** Recap poster as a 9:16 canvas. Free, except for the Pro route colours. */
+export async function createTripPoster({ trip, title, look, licenseKey, width = 2160 }) {
+  if (look.colors !== 'single') await requirePro(licenseKey);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = (width * 16) / 9;
@@ -506,7 +506,6 @@ export async function createTripPoster({ trip, title, look, licenseKey, watermar
     trip,
     title,
     look,
-    watermark,
     width: canvas.width,
     height: canvas.height,
     durationSec: 60, // long enough to keep every notable destination

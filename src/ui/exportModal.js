@@ -239,7 +239,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                 </button>
                 <button type="button" class="ratio-pill" data-view="poster" aria-pressed="false">
                   <strong>Poster rekap</strong>
-                  <span>PNG 9:16 • Pro</span>
+                  <span>PNG 9:16 • Gratis</span>
                 </button>
               </div>
 
@@ -319,7 +319,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                       <strong>Export Pro</strong>
                       <span class="tier-price pro-price" id="pro-price">${formatRupiah(EXPORT_PRICE_IDR)}</span>
                     </div>
-                    <p>Tanpa watermark • 1080p/4K, 60 fps • Warna per destinasi, foto penanda &amp; poster</p>
+                    <p>Tanpa watermark • 1080p/4K, 60 fps • Warna per destinasi &amp; foto penanda</p>
                   </div>
                 </label>
               </div>
@@ -383,7 +383,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
               </div>
 
               <div id="export-actions-area" class="export-actions-area">
-                <button type="button" id="btn-start-export" class="btn-primary btn-export-cta"></button>
+                <button type="button" id="btn-share-poster" class="btn-primary btn-export-cta hidden">Bagikan Poster</button>
+                <button type="button" id="btn-start-export" class="btn-export-cta"></button>
               </div>
             </div>
           </div>
@@ -397,10 +398,12 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     let view = 'video'; // or 'poster'
     let photo = null;
     let posterRequest = 0;
+    let posterFile = null; // made with the preview: sharing must start right after the tap
     const ratioBtns = modalHost.querySelectorAll('[data-ratio]');
     const viewBtns = modalHost.querySelectorAll('[data-view]');
     const tierRadios = modalHost.querySelectorAll('input[name="export-tier"]');
     const btnStart = modalHost.querySelector('#btn-start-export');
+    const btnShare = modalHost.querySelector('#btn-share-poster');
     const previewCanvas = modalHost.querySelector('#export-live-preview');
     const btnTogglePreview = modalHost.querySelector('#btn-toggle-preview-play');
 
@@ -410,9 +413,9 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     const photoInput = modalHost.querySelector('#marker-photo-input');
     const privateTrip = hideFrequentPlaces(trip, store.getActiveTrip());
 
-    // The poster only comes with Pro, whichever video package is selected.
+    // The poster is free, but its route colours come with Pro.
     const isFree = () =>
-      view === 'video' && modalHost.querySelector('input[name="export-tier"]:checked').value === 'free';
+      view === 'poster' ? !paid : modalHost.querySelector('input[name="export-tier"]:checked').value === 'free';
 
     function readOptions() {
       const free = isFree();
@@ -446,13 +449,31 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       const { free: size } = EXPORT_ASPECT_RATIOS['9:16'];
       showCanvasMessage(previewCanvas, size, 'Membuat poster…');
       try {
-        const poster = await createTripPoster({ ...readOptions(), watermark: !paid, width: size[0] });
+        const poster = await createTripPoster({ ...readOptions(), width: 1080 });
+        const blob = await new Promise((resolve) => poster.toBlob(resolve, 'image/png'));
         // The dialog may have moved on or closed while the map was loading.
         if (request === posterRequest && previewCanvas.isConnected) {
-          previewCanvas.getContext('2d').drawImage(poster, 0, 0);
+          previewCanvas.getContext('2d').drawImage(poster, 0, 0, ...size);
+          posterFile = blob && new File([blob], 'poster-perjalanan.png', { type: 'image/png' });
+          btnShare.disabled = !posterFile;
         }
       } catch (err) {
         if (request === posterRequest) showToast(err?.message || 'Poster gagal dibuat', 'error');
+      }
+    }
+
+    async function sharePoster() {
+      const text = `${readOptions().title}. Bikin punyamu di https://jyalan-jyalan.netlify.app`;
+      const data = { files: [posterFile], text };
+      if (!navigator.canShare?.(data)) {
+        triggerDownload(posterFile, posterFile.name);
+        showToast('Browser ini belum bisa berbagi langsung. Poster diunduh, tinggal kamu kirim.', 'success');
+        return;
+      }
+      try {
+        await navigator.share(data);
+      } catch (err) {
+        if (err?.name !== 'AbortError') showToast('Poster gagal dibagikan. Coba unduh dulu.', 'error');
       }
     }
 
@@ -474,12 +495,13 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       if (!statusBox.isConnected) return;
       statusBox.classList.add('hidden');
       actionArea.classList.remove('hidden');
-      syncDialog();
     }
 
     function rebuildPreview() {
       stopPreview();
       posterRequest += 1;
+      posterFile = null;
+      btnShare.disabled = true;
       if (view === 'poster') {
         previewPoster();
         return;
@@ -496,6 +518,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     function syncDialog() {
       const free = isFree();
       modalHost.querySelectorAll('[data-video-only]').forEach((el) => el.classList.toggle('hidden', view === 'poster'));
+      btnShare.classList.toggle('hidden', view === 'video');
+      btnStart.classList.toggle('btn-primary', view === 'video');
       viewBtns.forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.view === view);
         btn.setAttribute('aria-pressed', String(btn.dataset.view === view));
@@ -515,10 +539,10 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       const free = isFree();
       const pay = `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS`;
       modalHost.querySelector('#pro-price').textContent = paid ? 'Paid ✓' : formatRupiah(EXPORT_PRICE_IDR);
-      btnStart.disabled = checkingPayment && !free;
-      if (free) btnStart.textContent = 'Export Preview Gratis (720p + Watermark)';
+      btnStart.disabled = view === 'video' && checkingPayment && !free;
+      if (view === 'poster') btnStart.textContent = 'Unduh PNG Resolusi Tinggi';
+      else if (free) btnStart.textContent = 'Export Preview Gratis (720p + Watermark)';
       else if (checkingPayment) btnStart.textContent = 'Memeriksa status Pro…';
-      else if (view === 'poster') btnStart.textContent = paid ? 'Unduh Poster PNG' : `${pay} & Unduh Poster`;
       else btnStart.textContent = paid ? 'Export Pro Sekarang (Sudah Dibayar)' : `${pay} & Export`;
     }
 
@@ -532,8 +556,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       }
       checkingPayment = false;
       if (!btnStart.isConnected) return;
-      syncPayment();
-      if (paid && view === 'poster') rebuildPreview();
+      if (paid && view === 'poster') syncDialog();
+      else syncPayment();
     }
 
     function syncPhotoRow() {
@@ -623,17 +647,21 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       modalHost.querySelector('#export-actions-area')?.classList.remove('hidden');
     });
 
+    btnShare.addEventListener('click', sharePoster);
     btnStart.addEventListener('click', () => {
       const options = readOptions();
-      const run = () => (view === 'poster' ? downloadPoster(options) : startVideoRender(options));
+      if (view === 'poster') {
+        downloadPoster(options);
+        return;
+      }
       if (options.watermark || paid) {
-        run();
+        startVideoRender(options);
         return;
       }
       openQrisPaymentFlow(licenseKey, () => {
         paid = true;
         syncPayment();
-        run();
+        startVideoRender(options);
       });
     });
 
