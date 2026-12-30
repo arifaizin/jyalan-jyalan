@@ -1,3 +1,4 @@
+import { track } from '../analytics.js';
 import qrcode from '../vendor/qrcode.mjs';
 import {
   EXPORT_ASPECT_RATIOS,
@@ -27,6 +28,8 @@ async function loadMarkerPhoto(file) {
   full.close();
   return photo;
 }
+
+const exportKind = (jenis, { watermark }) => ({ jenis, paket: watermark ? 'gratis' : 'pro' });
 
 function renderQrSvg(qrString) {
   const qr = qrcode(0, 'M');
@@ -78,6 +81,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
   async function startVideoRender(options) {
     const { aspectRatio, quality } = options;
+    track('export_mulai', exportKind('video', options));
     stopPreview();
     const statusBox = modalHost.querySelector('#export-progress-box');
     const barFill = modalHost.querySelector('#export-progress-fill');
@@ -101,6 +105,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         },
       });
       triggerDownload(result.blob, result.filename);
+      track('export_selesai', exportKind('video', options));
       const note = options.sound && !result.hasSound ? ' (tanpa suara: browser ini tidak mendukung encoder audio)' : '';
       showToast(`Video berhasil di-export: ${result.filename}${note}`, 'success');
       closeModal();
@@ -140,6 +145,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     const completePaid = (message) => {
       if (completed) return;
       completed = true;
+      if (!order.paid) track('bayar_berhasil', { mode: order.mode });
       clearInterval(pollTimer);
       pollTimer = null;
       qrisPanel.classList.add('hidden');
@@ -164,6 +170,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     modalHost.querySelector('#qris-mode-badge').textContent =
       { live: 'QRIS via Midtrans', sandbox: 'Midtrans mode tes' }[order.mode] || 'Mode demo';
     modalHost.querySelector('#qris-order-id').textContent = `Nomor pesanan: ${order.id}`;
+    track('qris_tampil', { mode: order.mode });
     qrStatusText.textContent = 'Scan QRIS dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking';
 
     const paidMessage = 'Pembayaran QRIS Rp 10.000 berhasil!';
@@ -197,6 +204,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       return;
     }
 
+    track('buka_export');
     // Studio playback behind the dialog starves the preview and the export on long trips.
     store.setPlayback({ isPlaying: false });
 
@@ -463,21 +471,26 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     }
 
     async function sharePoster() {
+      const kind = exportKind('poster', readOptions());
+      track('export_mulai', kind);
       const text = `${readOptions().title}. Bikin punyamu di https://jyalan-jyalan.netlify.app`;
       const data = { files: [posterFile], text };
       if (!navigator.canShare?.(data)) {
         triggerDownload(posterFile, posterFile.name);
+        track('export_selesai', kind);
         showToast('Browser ini belum bisa berbagi langsung. Poster diunduh, tinggal kamu kirim.', 'success');
         return;
       }
       try {
         await navigator.share(data);
+        track('export_selesai', kind);
       } catch (err) {
         if (err?.name !== 'AbortError') showToast('Poster gagal dibagikan. Coba unduh dulu.', 'error');
       }
     }
 
     async function downloadPoster(options) {
+      track('export_mulai', exportKind('poster', options));
       const statusBox = modalHost.querySelector('#export-progress-box');
       const actionArea = modalHost.querySelector('#export-actions-area');
       modalHost.querySelector('#export-progress-label').textContent = 'Membuat poster resolusi tinggi…';
@@ -488,6 +501,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         const blob = await new Promise((resolve) => poster.toBlob(resolve, 'image/png'));
         if (!blob) throw new Error('Poster terlalu besar untuk browser ini');
         triggerDownload(blob, 'poster-perjalanan.png');
+        track('export_selesai', exportKind('poster', options));
         showToast('Poster berhasil diunduh', 'success');
       } catch (err) {
         showToast(err?.message || 'Poster gagal dibuat', 'error');

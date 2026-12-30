@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v18';
+const CACHE_VERSION = 'jyalan-jyalan-v19';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
@@ -19,6 +19,7 @@ const APP_SHELL_ASSETS = [
   './assets/illustrations/tile-recap.svg',
   './assets/illustrations/tile-privacy.svg',
   './src/app.js',
+  './src/analytics.js',
   './src/data/sampleTrips.js',
   './src/data/worldCoastlines.js',
   './src/parsers/vehicleClassifier.js',

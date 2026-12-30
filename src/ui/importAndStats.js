@@ -1,3 +1,4 @@
+import { track } from '../analytics.js';
 import { VEHICLE_META } from '../parsers/vehicleClassifier.js';
 import { parseLocationExportAsync } from '../parsers/parseAsync.js';
 import { SAMPLE_TRIPS, SAMPLE_GOOGLE_TAKEOUT_JSON } from '../data/sampleTrips.js';
@@ -109,18 +110,20 @@ export function createImportAndStatsModal({ backdropEl, containerEl, callbacks }
     const dropzone = containerEl.querySelector('#import-dropzone');
     const fileInput = containerEl.querySelector('#import-file-input');
 
-    const handleRawInput = async (fileOrText, fileName = '') => {
+    const handleRawInput = async (fileOrText, fileName = '', isSample = false) => {
       try {
         const dropzoneText = dropzone?.querySelector('strong');
         if (dropzoneText) dropzoneText.textContent = 'Memproses file di background (Web Worker)...';
         const result = await parseLocationExportAsync(fileOrText, fileName);
         if (!result || !Array.isArray(result.trips) || result.trips.length === 0) {
+          track('unggah_gagal');
           renderImportModal({
             error: `No valid multi-point legs found (detected format: ${result?.stats?.format || 'unknown'}).`
           });
           return;
         }
         const imported = callbacks.onImportTrips?.(result.trips);
+        track(isSample ? 'coba_sample' : 'unggah_berhasil');
         renderImportModal({
           trips: imported || result.trips,
           stats: {
@@ -131,6 +134,7 @@ export function createImportAndStatsModal({ backdropEl, containerEl, callbacks }
           }
         });
       } catch (err) {
+        track('unggah_gagal');
         renderImportModal({ error: err?.message || 'Unable to parse file.' });
       }
     };
@@ -163,7 +167,7 @@ export function createImportAndStatsModal({ backdropEl, containerEl, callbacks }
     });
 
     containerEl.querySelector('#btn-load-sample-takeout')?.addEventListener('click', () => {
-      handleRawInput(SAMPLE_GOOGLE_TAKEOUT_JSON, 'sample_takeout_semantic.json');
+      handleRawInput(SAMPLE_GOOGLE_TAKEOUT_JSON, 'sample_takeout_semantic.json', true);
     });
 
     containerEl.querySelector('#btn-parse-pasted')?.addEventListener('click', () => {
@@ -180,6 +184,7 @@ export function createImportAndStatsModal({ backdropEl, containerEl, callbacks }
         const idx = Number(btn.dataset.loadSampleTrip);
         const sample = SAMPLE_TRIPS[idx];
         if (!sample) return;
+        track('coba_sample');
         const imported = callbacks.onImportTrips?.([sample]);
         const legs = imported?.[0]?.legs || sample.legs || [];
         renderImportModal({

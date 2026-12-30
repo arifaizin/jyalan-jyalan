@@ -1,3 +1,4 @@
+import { track } from './analytics.js';
 import { VEHICLE_META } from './parsers/vehicleClassifier.js';
 import { SAMPLE_TRIPS } from './data/sampleTrips.js';
 import { parseLocationExportAsync } from './parsers/parseAsync.js';
@@ -670,6 +671,7 @@ async function bootstrap() {
         onProgress: (p) => storyPicker.updateProgress(p)
       });
       if (!parsed.trips || parsed.trips.length === 0) {
+        track('unggah_gagal');
         storyPicker.showError('Tidak ada segmen lokasi yang ditemukan di file ini.');
         return;
       }
@@ -696,8 +698,10 @@ async function bootstrap() {
       store.addImportedTrips(unifiedTrips, { replace: true });
       store.setTimelineFilter({ year: 'all', startDate: '', endDate: '', eventLegId: 'all' });
 
+      track('unggah_berhasil');
       setTimeout(() => openStoryPicker({ fileName: file.name, stats: parsed.stats }), 220);
     } catch (err) {
+      track('unggah_gagal');
       storyPicker.showError(err?.message || 'Gagal membaca file Google Location Export');
     }
   }
@@ -706,6 +710,7 @@ async function bootstrap() {
   btnLandingStudio?.addEventListener('click', enterStudio);
   btnLandingOpenStudio?.addEventListener('click', enterStudio);
   function openSample(sampleId) {
+    track('coba_sample');
     const sample = SAMPLE_TRIPS.find((t) => t.id === sampleId);
     // Importing a file replaces the bundled samples, so add this one back next to the user's trips
     const existing = store.state.trips.find((t) => t.id === sample.id || t.name === sample.name);
