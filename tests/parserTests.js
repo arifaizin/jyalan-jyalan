@@ -121,6 +121,34 @@ export async function runParserTests() {
       },
     },
     {
+      name: 'Format B: activity crossing UTC midnight collects standalone paths from both days in order',
+      fn: async () => {
+        const path = (startTime, endTime, points) => ({
+          startTime,
+          endTime,
+          timelinePath: points.map(([time, point]) => ({ time, point })),
+        });
+        const res = parseLocationExport({
+          semanticSegments: [
+            path('2026-08-09T22:00:00.000Z', '2026-08-10T00:00:00.000Z', [['2026-08-09T23:50:00.000Z', '-6.20°, 106.82°']]),
+            path('2026-08-10T00:00:00.000Z', '2026-08-10T02:00:00.000Z', [['2026-08-10T00:10:00.000Z', '-6.20°, 106.84°']]),
+            path('2026-08-12T00:00:00.000Z', '2026-08-12T02:00:00.000Z', [['2026-08-12T00:10:00.000Z', '-6.20°, 107.50°']]),
+            {
+              startTime: '2026-08-09T23:40:00.000Z',
+              endTime: '2026-08-10T00:20:00.000Z',
+              activity: {
+                start: { latLng: '-6.20°, 106.80°' },
+                end: { latLng: '-6.20°, 106.86°' },
+                topCandidate: { type: 'IN_PASSENGER_VEHICLE' },
+              },
+            },
+          ],
+        });
+        const lngs = res.trips[0].legs[0].waypoints.map((w) => w.lng);
+        assert(lngs.join() === '106.8,106.82,106.84,106.86', `Unexpected waypoints: ${lngs.join()}`);
+      },
+    },
+    {
       name: 'Format B: Google Maps On-Device Timeline JSON (semanticSegments[]) parses degree strings & timelinePath',
       fn: async () => {
         const timelineData = {

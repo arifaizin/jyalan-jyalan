@@ -30,6 +30,7 @@ const EARTH_RADIUS_M = 6371000;
 const RECORDS_TIME_GAP_MS = 20 * 60 * 1000;
 const RECORDS_MIN_DIST_M = 15;
 const TRIP_SPLIT_GAP_MS = 18 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 function toRad(deg) {
   return (deg * Math.PI) / 180;
@@ -164,8 +165,8 @@ function findMatchingVisitName(visits, targetMs, point) {
   let best = null;
   let bestScore = Infinity;
   for (const v of visits) {
-    const dist = haversineMeters(point, v);
-    if (dist > 1500) continue;
+    // 0.0136° latitude is just over 1500 m: cheap reject before haversine.
+    if (Math.abs(point.lat - v.lat) > 0.0136) continue;
     let timeDelta = 0;
     if (Number.isFinite(targetMs) && Number.isFinite(v.startMs) && Number.isFinite(v.endMs)) {
       if (targetMs < v.startMs) timeDelta = v.startMs - targetMs;
@@ -174,6 +175,9 @@ function findMatchingVisitName(visits, targetMs, point) {
     } else if (Number.isFinite(targetMs) && Number.isFinite(v.startMs)) {
       timeDelta = Math.abs(targetMs - v.startMs);
     }
+    if (timeDelta / 1000 >= bestScore) continue;
+    const dist = haversineMeters(point, v);
+    if (dist > 1500) continue;
     if (timeDelta > 30 * 60 * 1000 && dist > 350) continue;
     const score = dist + timeDelta / 1000;
     if (score < bestScore) {
@@ -557,11 +561,28 @@ function parseTimelineExport(data, warnings) {
       }
       totalPoints += pts.length;
       if (pts.length > 0) {
-        standalonePaths.push({ startMs, endMs, pts, consumed: false });
+        let minMs = Infinity;
+        let maxMs = -Infinity;
+        for (const pt of pts) {
+          if (!Number.isFinite(pt.ms)) continue;
+          if (pt.ms < minMs) minMs = pt.ms;
+          if (pt.ms > maxMs) maxMs = pt.ms;
+        }
+        standalonePaths.push({ startMs, endMs, pts, minMs, maxMs, order: standalonePaths.length, consumed: false });
       }
     }
   }
 
+  // Index paths by UTC day: scanning every path per activity takes minutes on multi-year exports.
+  const pathsByDay = new Map();
+  for (const sp of standalonePaths) {
+    const lo = Math.min(sp.minMs, sp.startMs ?? Infinity) - 60000;
+    const hi = Math.max(sp.maxMs, sp.endMs ?? sp.startMs ?? -Infinity) + 60000;
+    for (let d = Math.floor(lo / DAY_MS); d <= Math.floor(hi / DAY_MS); d++) {
+      if (!pathsByDay.has(d)) pathsByDay.set(d, []);
+      pathsByDay.get(d).push(sp);
+    }
+  }
   const legs = [];
 
   for (let i = 0; i < activitySegments.length; i++) {
@@ -580,10 +601,14 @@ function parseTimelineExport(data, warnings) {
         pathPts.push({ ...c, timestamp: toIsoStringOrNull(ms), label: '' });
       }
     } else if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
-      for (const sp of standalonePaths) {
+      const near = new Set();
+      for (let d = Math.floor(startMs / DAY_MS); d <= Math.floor(endMs / DAY_MS); d++) {
+        for (const sp of pathsByDay.get(d) || []) near.add(sp);
+      }
+      for (const sp of [...near].sort((a, b) => a.order - b.order)) {
         const overlaps =
           (Number.isFinite(sp.startMs) && sp.startMs <= endMs + 60000 && (sp.endMs ?? sp.startMs) >= startMs - 60000) ||
-          sp.pts.some((pt) => Number.isFinite(pt.ms) && pt.ms >= startMs - 60000 && pt.ms <= endMs + 60000);
+          sp.minMs <= endMs + 60000 && sp.maxMs >= startMs - 60000 && sp.pts.some((pt) => Number.isFinite(pt.ms) && pt.ms >= startMs - 60000 && pt.ms <= endMs + 60000);
         if (overlaps) {
           sp.consumed = true;
           for (const pt of sp.pts) {
@@ -1315,7 +1340,15 @@ function groupLegsIntoTrips(legs, format, fileName) {
  */
 export function parseLocationExport(rawInput, fileName = '') {
   const warnings = [];
-  const format = detectExportFormat(rawInput);
+  let parsed = rawInput;
+  if (typeof rawInput === 'string' && !rawInput.trimStart().startsWith('<')) {
+    try {
+      parsed = JSON.parse(rawInput);
+    } catch {
+      parsed = null;
+    }
+  }
+  const format = detectExportFormat(parsed);
 
   if (format === 'unknown') {
     warnings.push('Unrecognized or malformed location export format.');
@@ -1323,19 +1356,6 @@ export function parseLocationExport(rawInput, fileName = '') {
       trips: [],
       stats: { format: 'unknown', totalPoints: 0, totalLegs: 0, warnings },
     };
-  }
-
-  let parsed = rawInput;
-  if (typeof rawInput === 'string' && format !== 'gpx') {
-    try {
-      parsed = JSON.parse(rawInput);
-    } catch (err) {
-      warnings.push(`JSON parse error: ${err.message}`);
-      return {
-        trips: [],
-        stats: { format: 'unknown', totalPoints: 0, totalLegs: 0, warnings },
-      };
-    }
   }
 
   if (format === 'flighty-pwa') {
