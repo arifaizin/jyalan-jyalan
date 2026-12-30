@@ -1,0 +1,421 @@
+import { computeLegMetrics, haversineMeters } from '../map/geoMath.js';
+
+const EARTH_CIRCUMFERENCE_M = 40075016;
+const TILE = 512; // MapLibre zoom convention: the world is 512 px wide at zoom 0
+const GRID_FPS = 30;
+const PACING_EXPONENT = 0.7;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const STAY_SHARE = 0.45; // most of the travel time that new destinations may take together
+const STAY_MIN_SEC = 1.6; // shorter than this and the zoom-in has no time to land
+const STAY_MAX_SEC = 3.2;
+const HOP_MIN_SEC = 1; // travel between two stays, so the camera can pull back and move in again
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+function project(lat, lng) {
+  const rad = (clamp(lat, -85.05, 85.05) * Math.PI) / 180;
+  return {
+    x: (lng + 180) / 360,
+    y: 0.5 - Math.log(Math.tan(Math.PI / 4 + rad / 2)) / (2 * Math.PI),
+  };
+}
+
+/** Index of the last node whose `t` is <= the given time. */
+function lastIndexAt(nodes, t) {
+  let lo = 0;
+  let hi = nodes.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (nodes[mid].t <= t) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+function bounds(points) {
+  const b = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+  for (const p of points) {
+    if (p.x < b.minX) b.minX = p.x;
+    if (p.x > b.maxX) b.maxX = p.x;
+    if (p.y < b.minY) b.minY = p.y;
+    if (p.y > b.maxY) b.maxY = p.y;
+  }
+  return b;
+}
+
+/** Two passes of a moving average. */
+function smooth(values, radius) {
+  let out = values;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const sums = [0];
+    for (const v of out) sums.push(sums[sums.length - 1] + v);
+    out = out.map((_, i) => {
+      const a = Math.max(0, i - radius);
+      const b = Math.min(values.length, i + radius + 1);
+      return (sums[b] - sums[a]) / (b - a);
+    });
+  }
+  return out;
+}
+
+/** Measures each leg and lowers its pacing weight every time the same two places are linked again. */
+function planLegs(trip) {
+  const legs = [...(trip?.legs || [])]
+    .sort((a, b) => (Date.parse(a.startTime) || 0) - (Date.parse(b.startTime) || 0))
+    .map((leg) => {
+      const { renderedPath: path, cumulativeDistances, distanceMeters } = computeLegMetrics(
+        leg.waypoints,
+        leg.vehicle
+      );
+      const startMs = Date.parse(leg.startTime);
+      return {
+        path,
+        fractions: cumulativeDistances.map((d) => (distanceMeters > 0 ? d / distanceMeters : 1)),
+        meters: Number.isFinite(leg.distanceMeters) ? leg.distanceMeters : distanceMeters,
+        startMs,
+        endMs: Date.parse(leg.endTime) || startMs,
+      };
+    })
+    .filter((leg) => leg.path.length);
+  if (!legs.length) return { legs, visits: [] };
+
+  // Endpoints closer than this count as the same place (500 m in a city, 40 km across a country).
+  const box = bounds(
+    legs.flatMap(({ path }) => [path[0], path[path.length - 1]]).map((p) => ({ x: p.lng, y: p.lat }))
+  );
+  const extent = haversineMeters({ lat: box.minY, lng: box.minX }, { lat: box.maxY, lng: box.maxX });
+  const radius = clamp(extent * 0.012, 500, 40000);
+  const places = [];
+  const placeOf = (p) => {
+    const known = places.findIndex((q) => haversineMeters(p, q) < radius);
+    return known >= 0 ? known : places.push(p) - 1;
+  };
+
+  const timesLinked = new Map();
+  const visits = [];
+  // The starting place is home: familiar from the first frame.
+  let here = placeOf(legs[0].path[0]);
+  const seen = new Set([here]);
+  legs.forEach((leg, i) => {
+    const from = placeOf(leg.path[0]);
+    const to = placeOf(leg.path[leg.path.length - 1]);
+    const link = from < to ? `${from}-${to}` : `${to}-${from}`;
+    const repeats = timesLinked.get(link) || 0;
+    timesLinked.set(link, repeats + 1);
+    const pace = Math.max(0.2, 1 / (1 + 0.35 * repeats));
+
+    const prev = legs[i - 1];
+    // Missing data between legs: give the jump screen time, but do not count it as distance.
+    const gap = prev ? haversineMeters(prev.path[prev.path.length - 1], leg.path[0]) : 0;
+    leg.gapWeight = gap > 1000 ? pace * Math.pow(gap, PACING_EXPONENT) : 0;
+    leg.weight = pace * Math.pow(Math.max(1, leg.meters), PACING_EXPONENT);
+
+    const visit = visits[visits.length - 1];
+    if (to !== here) {
+      if (visit) visit.leftMs = leg.startMs;
+      visits.push({ arrival: i, last: i, isNew: !seen.has(to), arrivedMs: leg.endMs, leftMs: leg.endMs });
+      here = to;
+      seen.add(to);
+    } else if (visit) {
+      visit.last = i;
+      visit.leftMs = leg.endMs;
+    }
+  });
+  return { legs, visits };
+}
+
+/**
+ * Lays legs out as one continuous track on the video's clock. Familiar routes go by quickly; each
+ * new destination gets a fixed stay of its own. Longitudes are unwrapped across the antimeridian.
+ */
+function layOutTrack(trip, tStart, tEnd) {
+  const { legs, visits } = planLegs(trip);
+  const nodes = [];
+  const moves = [];
+  const stays = [];
+  if (!legs.length) return { nodes, moves, stays, meters: 0 };
+
+  const span = legs[legs.length - 1].endMs - legs[0].startMs || 0;
+  const minStay = clamp(span * 0.002, HOUR_MS / 3, 6 * HOUR_MS); // skips rest stops and transfers
+  const stayTime = (tEnd - tStart) * STAY_SHARE;
+  const chosen = visits
+    // The final destination has no departure to measure its length by.
+    .filter((v) => v.isNew && (v.leftMs - v.arrivedMs >= minStay || v.last === legs.length - 1))
+    .sort((a, b) => b.leftMs - b.arrivedMs - (a.leftMs - a.arrivedMs))
+    .slice(0, Math.floor(stayTime / STAY_MIN_SEC))
+    .sort((a, b) => a.arrival - b.arrival);
+  const staySec = Math.min(STAY_MAX_SEC, stayTime / (chosen.length || 1));
+
+  const sumWeights = (list) => list.reduce((sum, l) => sum + l.gapWeight + l.weight, 0);
+  const travelTime = tEnd - tStart - staySec * chosen.length;
+  // Travel before, between and after the stays.
+  const hops = [...chosen, null]
+    .map((v, i) => legs.slice(i ? chosen[i - 1].last + 1 : 0, v ? v.arrival + 1 : legs.length))
+    .filter((hop) => hop.length);
+  const evenRate = travelTime / sumWeights(hops.flat());
+  const short = hops.filter((hop) => sumWeights(hop) * evenRate < HOP_MIN_SEC);
+  const longWeight = sumWeights(hops.filter((hop) => !short.includes(hop)).flat());
+  const longTime = travelTime - short.length * HOP_MIN_SEC;
+  const canStretch = longWeight > 0 && longTime > 0;
+  const rates = new Map();
+  for (const hop of hops) {
+    const stretch = canStretch && short.includes(hop);
+    const rate = stretch ? HOP_MIN_SEC / sumWeights(hop) : canStretch ? longTime / longWeight : evenRate;
+    hop.forEach((leg) => rates.set(leg, rate));
+  }
+
+  let t = tStart;
+  let meters = 0;
+  let ms = null;
+  function addNode(p, time, m, stay) {
+    const pos = project(p.lat, p.lng);
+    const last = nodes[nodes.length - 1];
+    if (last) pos.x += Math.round(last.x - pos.x);
+    if (Number.isFinite(time)) ms = ms === null ? time : Math.max(ms, time);
+    nodes.push({ ...pos, ms, m, t, stay });
+  }
+  function addLeg(leg, rate, stay) {
+    t += leg.gapWeight * rate;
+    const from = t;
+    leg.path.forEach((p, i) => {
+      const f = leg.fractions[i];
+      t = from + leg.weight * rate * f;
+      addNode(p, lerp(leg.startMs, leg.endMs, f), meters + leg.meters * f, stay);
+    });
+    meters += leg.meters;
+    moves.push({ meters: leg.meters, from, to: t });
+  }
+
+  for (let i = 0; i < legs.length; i += 1) {
+    addLeg(legs[i], rates.get(legs[i]));
+    const visit = chosen.find((v) => v.arrival === i);
+    if (!visit) continue;
+    // Rest on arrival while the camera moves in, then replay the movement around the destination.
+    const stay = { from: t, to: t + staySec };
+    const arrivedAt = legs[i].path[legs[i].path.length - 1];
+    const around = legs.slice(i + 1, visit.last + 1);
+    addNode(arrivedAt, visit.arrivedMs, meters, stay);
+    if (around.length) {
+      t += staySec * 0.35;
+      addNode(arrivedAt, visit.arrivedMs, meters, stay);
+      const rate = (staySec * 0.65) / sumWeights(around);
+      around.forEach((leg) => addLeg(leg, rate, stay));
+    }
+    t = stay.to;
+    const { path } = legs[visit.last];
+    addNode(path[path.length - 1], visit.leftMs, meters, stay);
+    stays.push(stay);
+    i = visit.last;
+  }
+  return { nodes, moves, stays, meters };
+}
+
+/**
+ * Turns a trip into a pure, time-addressable animation: `frameAt(seconds)` returns everything the
+ * renderer needs, so the preview and the exported file match at any frame rate.
+ * `width` and `height` are logical pixels.
+ */
+export function buildJourney(trip, { durationSec, width, height }) {
+  const introHold = Math.min(1.2, durationSec * 0.06);
+  const zoomSec = Math.min(1, durationSec * 0.06);
+  const outroHold = Math.min(2, durationSec * 0.08);
+  const tStart = introHold + zoomSec;
+  const tEnd = durationSec - outroHold - zoomSec;
+  const trailSec = clamp(durationSec * 0.06, 1.2, 3.2);
+  const { nodes: raw, moves, stays, meters } = layOutTrack(trip, tStart, tEnd);
+  if (!raw.length) throw new Error('Tidak ada data perjalanan untuk di-export.');
+
+  // Drop movement too small to see at this trip's scale (5 m for a stroll, 2 km for a year).
+  const box = bounds(raw);
+  const minStep = clamp(
+    Math.hypot(box.maxX - box.minX, box.maxY - box.minY) * 0.0007,
+    5 / EARTH_CIRCUMFERENCE_M,
+    2000 / EARTH_CIRCUMFERENCE_M
+  );
+  const nodes = [];
+  raw.forEach((n, i) => {
+    const last = nodes[nodes.length - 1];
+    // Stays are seen from closer by, and their edges must not drift.
+    const isEdge = n.stay !== last?.stay || n.stay !== raw[i + 1]?.stay;
+    const step = n.stay ? minStep / 8 : minStep;
+    if (!last || isEdge || i === raw.length - 1 || Math.hypot(n.x - last.x, n.y - last.y) >= step) {
+      nodes.push(n);
+    }
+  });
+
+  const positionAt = (t) => {
+    const i = lastIndexAt(nodes, t);
+    const a = nodes[i];
+    const b = nodes[i + 1];
+    if (!b || t <= a.t) return a;
+    const f = (t - a.t) / (b.t - a.t);
+    return {
+      x: lerp(a.x, b.x, f),
+      y: lerp(a.y, b.y, f),
+      ms: a.ms === null ? b.ms : lerp(a.ms, b.ms, f),
+      m: lerp(a.m, b.m, f),
+      t,
+    };
+  };
+
+  // Areas of the frame that stay clear of the title and progress bar.
+  const tall = height > width * 1.2;
+  const safeOverview = tall
+    ? { top: height * 0.25, bottom: height * 0.77, side: 30 }
+    : { top: 108, bottom: height - 92, side: 36 };
+  const safeJourney = tall
+    ? { top: 140, bottom: height - 100, side: 56 }
+    : { top: 100, bottom: height - 70, side: 60 };
+
+  const fit = (b, safe, maxZoom) => {
+    const spanX = Math.max(1e-9, b.maxX - b.minX);
+    const spanY = Math.max(1e-9, b.maxY - b.minY);
+    const zoom = Math.log2(
+      Math.min((width - safe.side * 2) / spanX, (safe.bottom - safe.top) / spanY) / TILE
+    );
+    // The map cannot be shorter than the frame, otherwise the poles would show.
+    return clamp(zoom, Math.log2(height / TILE) + 0.05, maxZoom);
+  };
+  // The focus point sits in the middle of the safe area; the camera needs the screen centre.
+  const toCamera = (x, y, zoom, safe) => ({
+    x,
+    y: y + (height / 2 - (safe.top + safe.bottom) / 2) / (TILE * 2 ** zoom),
+    zoom,
+  });
+
+  const overviewBox = bounds(nodes);
+  const overviewZoom = fit(overviewBox, safeOverview, 14);
+  const overview = toCamera(
+    (overviewBox.minX + overviewBox.maxX) / 2,
+    (overviewBox.minY + overviewBox.maxY) / 2,
+    overviewZoom,
+    safeOverview
+  );
+
+  // Camera path, computed ahead so it can look forward and never jitters between short legs.
+  const count = Math.max(2, Math.ceil((tEnd - tStart) * GRID_FPS) + 1);
+  const grid = Array.from({ length: count }, (_, i) =>
+    positionAt(tStart + ((tEnd - tStart) * i) / (count - 1))
+  );
+  const around = (list, i, radius) => list.slice(Math.max(0, i - radius), i + radius + 1);
+  // During a stay the camera ignores the trips before and after it, so it can move right in.
+  for (const stay of stays) stay.box = bounds(nodes.filter((n) => n.stay === stay));
+  const stayAt = grid.map((_, i) => {
+    const time = tStart + ((tEnd - tStart) * i) / (count - 1);
+    return stays.find((stay) => time >= stay.from && time < stay.to);
+  });
+  const boxes = grid.map(
+    (_, i) => stayAt[i]?.box ?? bounds(around(grid, i, Math.round(GRID_FPS * 0.9)))
+  );
+  const rawZoom = boxes.map((b, i) =>
+    fit(b, safeJourney, Math.min(14.5, overviewZoom + (stayAt[i] ? 7 : 4.5)))
+  );
+  // Hold the widest zoom needed within 1.2 s, then ease between holds.
+  const held = rawZoom.map((zoom, i) =>
+    stayAt[i] ? zoom : Math.min(...around(rawZoom, i, Math.round(GRID_FPS * 1.2)))
+  );
+  const smoothRadius = Math.round(GRID_FPS * 0.35);
+  const zooms = smooth(held, smoothRadius);
+  const xs = smooth(boxes.map((b) => (b.minX + b.maxX) / 2), smoothRadius);
+  const ys = smooth(boxes.map((b) => (b.minY + b.maxY) / 2), smoothRadius);
+  const path = grid.map((dot, i) => {
+    const world = TILE * 2 ** zooms[i];
+    const halfX = (width / 2 - safeJourney.side) / world;
+    const halfY = (safeJourney.bottom - safeJourney.top) / 2 / world;
+    return toCamera(
+      clamp(xs[i], dot.x - halfX, dot.x + halfX),
+      clamp(ys[i], dot.y - halfY, dot.y + halfY),
+      zooms[i],
+      safeJourney
+    );
+  });
+
+  const mix = (a, b, u) => {
+    const zoom = lerp(a.zoom, b.zoom, u);
+    const sa = 2 ** -a.zoom;
+    const sb = 2 ** -b.zoom;
+    // Pan in proportion to scale so the zoom heads straight for its target.
+    const f = Math.abs(sb - sa) > 1e-12 ? (2 ** -zoom - sa) / (sb - sa) : u;
+    return { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), zoom };
+  };
+
+  const cameraAt = (t) => {
+    if (t <= tStart) {
+      return mix(overview, path[0], easeInOut(clamp((t - introHold) / zoomSec, 0, 1)));
+    }
+    if (t >= tEnd) {
+      return mix(path[count - 1], overview, easeInOut(clamp((t - tEnd) / zoomSec, 0, 1)));
+    }
+    const g = ((t - tStart) / (tEnd - tStart)) * (count - 1);
+    const i = Math.min(count - 2, Math.floor(g));
+    const [a, b] = [path[i], path[i + 1]];
+    return {
+      x: lerp(a.x, b.x, g - i),
+      y: lerp(a.y, b.y, g - i),
+      zoom: lerp(a.zoom, b.zoom, g - i),
+    };
+  };
+
+  return {
+    durationSec,
+    introHold,
+    zoomSec,
+    tStart,
+    tEnd,
+    trailSec,
+    totalMeters: meters,
+    startMs: raw[0].ms,
+    endMs: raw[raw.length - 1].ms,
+    nodes,
+    // Longest moves, used to place sound effects.
+    longMoves: moves
+      .filter((mv) => mv.meters > 150000)
+      .sort((a, b) => b.meters - a.meters)
+      .slice(0, 12),
+    stays,
+    frameAt(t) {
+      const travelT = clamp(t, tStart, tEnd);
+      const dot = positionAt(travelT);
+      const trailFrom = Math.max(tStart, travelT - trailSec);
+      const trail = [];
+      if (t > tStart) {
+        trail.push({ ...positionAt(trailFrom), t: trailFrom });
+        for (let i = lastIndexAt(nodes, trailFrom) + 1; i < nodes.length && nodes[i].t < travelT; i += 1) {
+          trail.push(nodes[i]);
+        }
+        trail.push({ ...dot, t: travelT });
+      }
+      return {
+        camera: cameraAt(t),
+        dot,
+        trail,
+        // 1 on the opening and closing frames, 0 while travelling.
+        overviewAlpha:
+          t < tStart
+            ? 1 - clamp((t - introHold) / zoomSec, 0, 1)
+            : clamp((t - tEnd) / zoomSec, 0, 1),
+        progress: (travelT - tStart) / (tEnd - tStart),
+      };
+    },
+  };
+}
+
+/** "My 2026 Journey" for long recaps, otherwise the trip's own name. */
+export function defaultJourneyTitle(trip) {
+  let first = Infinity;
+  let last = -Infinity;
+  for (const leg of trip?.legs || []) {
+    for (const time of [Date.parse(leg.startTime), Date.parse(leg.endTime)]) {
+      if (time < first) first = time;
+      if (time > last) last = time;
+    }
+  }
+  if (last - first > 60 * DAY_MS) {
+    const [y0, y1] = [new Date(first).getFullYear(), new Date(last).getFullYear()];
+    return `My ${y0 === y1 ? y0 : `${y0}–${y1}`} Journey`;
+  }
+  return trip?.name || trip?.title || 'My Journey';
+}

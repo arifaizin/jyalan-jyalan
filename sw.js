@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v14';
+const CACHE_VERSION = 'jyalan-jyalan-v15';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
@@ -28,6 +28,11 @@ const APP_SHELL_ASSETS = [
   './src/ui/exportModal.js',
   './src/ui/storyPickerModal.js',
   './src/export/videoExporter.js',
+  './src/export/journey.js',
+  './src/export/basemap.js',
+  './src/export/soundtrack.js',
+  './assets/fonts/bricolage-grotesque-800.woff2',
+  './assets/fonts/karla.woff2',
   './src/vendor/qrcode.mjs',
 ];
 

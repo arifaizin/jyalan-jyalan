@@ -5,6 +5,8 @@ import {
   createExportPreviewPlayer,
   renderAndRecordTripVideo,
 } from '../export/videoExporter.js';
+import { defaultJourneyTitle } from '../export/journey.js';
+import { escapeHtml } from './playbackHud.js';
 
 const PAID_CACHE_KEY = 'jyalan_paid_exports_v1';
 
@@ -83,7 +85,8 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
-  async function startVideoRender({ trip, aspectRatio, quality, fps, durationSec, showRecapCard, watermark }) {
+  async function startVideoRender(options) {
+    const { aspectRatio, quality } = options;
     stopPreview();
     const statusBox = modalHost.querySelector('#export-progress-box');
     const barFill = modalHost.querySelector('#export-progress-fill');
@@ -97,15 +100,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
     abortCtrl = new AbortController();
     try {
       const result = await renderAndRecordTripVideo({
-        trip,
-        aspectRatio,
-        quality,
-        fps,
-        durationSec,
-        showRecapCard,
-        watermark,
-        tilesEnabled: Boolean(store.state.playback.tilesEnabled),
-        viewOptions: window.__wayflight?.map?.viewOptions || null,
+        ...options,
         mirrorCanvas: previewCanvas,
         signal: abortCtrl.signal,
         onProgress: (p) => {
@@ -115,7 +110,8 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
         },
       });
       triggerDownload(result.blob, result.filename);
-      showToast(`Video berhasil di-export: ${result.filename}`, 'success');
+      const note = options.sound && !result.hasSound ? ' (tanpa suara: browser ini tidak mendukung encoder audio)' : '';
+      showToast(`Video berhasil di-export: ${result.filename}${note}`, 'success');
       closeModal();
     } catch (err) {
       if (err?.name === 'AbortError') return;
@@ -125,7 +121,8 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
     }
   }
 
-  async function openQrisPaymentFlow({ trip, aspectRatio, quality, fps, durationSec, showRecapCard }) {
+  async function openQrisPaymentFlow(options) {
+    const { trip, aspectRatio } = options;
     const qrisPanel = modalHost.querySelector('#qris-payment-panel');
     const actionArea = modalHost.querySelector('#export-actions-area');
     const qrBox = modalHost.querySelector('#qris-svg-box');
@@ -184,15 +181,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
       markExportPaid(trip.id, session.id);
       if (qrisPanel) qrisPanel.classList.add('hidden');
       showToast('Pembayaran QRIS Rp 10.000 berhasil! Mulai export video...', 'success');
-      startVideoRender({
-        trip,
-        aspectRatio,
-        quality,
-        fps,
-        durationSec,
-        showRecapCard,
-        watermark: false,
-      });
+      startVideoRender(options);
     };
 
     if (session.mode === 'demo' && btnSimulate) {
@@ -247,6 +236,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
             <div class="export-preview-pane">
               <div class="preview-stage-head">
                 <span class="preview-badge">LIVE CINEMATIC PREVIEW</span>
+                <button type="button" id="btn-toggle-preview-sound" class="btn btn-xs btn-ghost" aria-pressed="false">🔇 Suara</button>
                 <button type="button" id="btn-toggle-preview-play" class="btn btn-xs btn-ghost">⏸ Pause</button>
               </div>
               <div class="preview-canvas-wrap">
@@ -269,6 +259,11 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
                     .join('')}
                 </div>
               </div>
+
+              <label class="export-field-group">
+                <span class="field-label">Judul Video</span>
+                <input type="text" id="export-title" class="field-input" maxlength="60" value="${escapeHtml(defaultJourneyTitle(trip))}" />
+              </label>
 
               <div class="export-tier-grid">
                 <label class="tier-card">
@@ -312,16 +307,16 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
                 <label>
                   <span>Durasi</span>
                   <select id="export-duration" class="select-control">
-                    <option value="10" selected>10 detik</option>
                     <option value="15">15 detik</option>
-                    <option value="25">25 detik</option>
+                    <option value="30" selected>30 detik</option>
+                    <option value="60">60 detik</option>
                   </select>
                 </label>
               </div>
 
               <label class="checkbox-row">
-                <input type="checkbox" id="export-recap-card" checked />
-                <span>Sertakan Recap Summary Card di akhir video</span>
+                <input type="checkbox" id="export-sound" checked />
+                <span>Musik &amp; efek suara</span>
               </label>
 
               <div id="qris-payment-panel" class="qris-panel hidden">
@@ -365,22 +360,42 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
     const previewCanvas = modalHost.querySelector('#export-live-preview');
     const btnTogglePreview = modalHost.querySelector('#btn-toggle-preview-play');
 
+    const btnPreviewSound = modalHost.querySelector('#btn-toggle-preview-sound');
+
+    function readOptions() {
+      const free = modalHost.querySelector('input[name="export-tier"]:checked')?.value === 'free';
+      return {
+        trip,
+        title: modalHost.querySelector('#export-title').value.trim() || defaultJourneyTitle(trip),
+        aspectRatio: selectedRatio,
+        quality: free ? 'free' : modalHost.querySelector('#export-quality').value,
+        fps: free ? 30 : Number(modalHost.querySelector('#export-fps').value),
+        durationSec: Number(modalHost.querySelector('#export-duration').value),
+        sound: modalHost.querySelector('#export-sound').checked,
+        watermark: free,
+      };
+    }
+
+    function setPreviewSound(enabled) {
+      btnPreviewSound.textContent = enabled ? '🔊 Suara' : '🔇 Suara';
+      btnPreviewSound.setAttribute('aria-pressed', String(enabled));
+      previewPlayer?.setSound(enabled).catch(() => showToast('Suara preview gagal dibuat', 'error'));
+    }
+
     function rebuildPreview() {
       stopPreview();
-      const tier = modalHost.querySelector('input[name="export-tier"]:checked')?.value || 'pro';
-      const durationSec = Number(modalHost.querySelector('#export-duration').value || 10);
-      const showRecapCard = Boolean(modalHost.querySelector('#export-recap-card').checked);
+      const { title, aspectRatio, durationSec, watermark } = readOptions();
       previewPlayer = createExportPreviewPlayer({
         previewCanvas,
         trip,
-        aspectRatio: selectedRatio,
+        title,
+        aspectRatio,
         durationSec,
-        showRecapCard,
-        watermark: tier === 'free',
-        tilesEnabled: Boolean(store.state.playback.tilesEnabled),
-        viewOptions: window.__wayflight?.map?.viewOptions || null,
+        watermark,
+        onError: (err) => showToast(err?.message || 'Preview gagal dimuat', 'error'),
       });
       if (btnTogglePreview) btnTogglePreview.textContent = '⏸ Pause';
+      if (btnPreviewSound.getAttribute('aria-pressed') === 'true') setPreviewSound(true);
     }
 
     function syncCtaLabel() {
@@ -406,7 +421,10 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
 
     tierRadios.forEach((r) => r.addEventListener('change', syncCtaLabel));
     modalHost.querySelector('#export-duration')?.addEventListener('change', rebuildPreview);
-    modalHost.querySelector('#export-recap-card')?.addEventListener('change', rebuildPreview);
+    modalHost.querySelector('#export-title')?.addEventListener('change', rebuildPreview);
+    btnPreviewSound.addEventListener('click', () =>
+      setPreviewSound(btnPreviewSound.getAttribute('aria-pressed') !== 'true')
+    );
     btnTogglePreview?.addEventListener('click', () => {
       if (!previewPlayer) return;
       const isPlaying = previewPlayer.togglePlay();
@@ -427,32 +445,9 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
     });
 
     btnStart.addEventListener('click', () => {
-      const tier = modalHost.querySelector('input[name="export-tier"]:checked')?.value || 'pro';
-      const quality = tier === 'free' ? 'free' : modalHost.querySelector('#export-quality').value;
-      const fps = tier === 'free' ? 30 : Number(modalHost.querySelector('#export-fps').value || 30);
-      const durationSec = Number(modalHost.querySelector('#export-duration').value || 10);
-      const showRecapCard = Boolean(modalHost.querySelector('#export-recap-card').checked);
-
-      if (tier === 'free' || alreadyPaid) {
-        startVideoRender({
-          trip,
-          aspectRatio: selectedRatio,
-          quality,
-          fps,
-          durationSec,
-          showRecapCard,
-          watermark: tier === 'free',
-        });
-      } else {
-        openQrisPaymentFlow({
-          trip,
-          aspectRatio: selectedRatio,
-          quality,
-          fps,
-          durationSec,
-          showRecapCard,
-        });
-      }
+      const options = readOptions();
+      if (options.watermark || alreadyPaid) startVideoRender(options);
+      else openQrisPaymentFlow(options);
     });
 
     rebuildPreview();

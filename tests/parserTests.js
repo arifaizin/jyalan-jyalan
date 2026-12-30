@@ -12,6 +12,7 @@ import {
   SAMPLE_TRIPS,
   SAMPLE_GOOGLE_TAKEOUT_JSON,
 } from '../src/data/sampleTrips.js';
+import { buildJourney, defaultJourneyTitle } from '../src/export/journey.js';
 
 function assert(condition, message) {
   if (!condition) {
@@ -146,6 +147,87 @@ export async function runParserTests() {
         });
         const lngs = res.trips[0].legs[0].waypoints.map((w) => w.lng);
         assert(lngs.join() === '106.8,106.82,106.84,106.86', `Unexpected waypoints: ${lngs.join()}`);
+      },
+    },
+    {
+      name: 'buildJourney keeps the dot in frame, counts up to the full distance and returns to the overview',
+      fn: async () => {
+        const size = { durationSec: 30, width: 400, height: 711 };
+        const trip = SAMPLE_TRIPS[0];
+        const journey = buildJourney(trip, size);
+        const total = trip.legs.reduce((sum, l) => sum + l.distanceMeters, 0);
+        assert(Math.abs(journey.totalMeters - total) < 1, 'Total distance must match the legs');
+        let prev = journey.frameAt(0);
+        const opening = prev.camera;
+        for (let f = 1; f <= 900; f += 1) {
+          const frame = journey.frameAt(f / 30);
+          const world = 512 * 2 ** frame.camera.zoom;
+          const x = 200 + (frame.dot.x - frame.camera.x) * world;
+          const y = 355.5 + (frame.dot.y - frame.camera.y) * world;
+          assert(x > 0 && x < 400 && y > 100 && y < 640, `Dot off frame at ${f}: ${x}, ${y}`);
+          assert(frame.dot.m >= prev.dot.m && frame.dot.ms >= prev.dot.ms, `Time ran backwards at ${f}`);
+          prev = frame;
+        }
+        assert(Math.abs(prev.dot.m - total) < 1, 'Journey must end at the full distance');
+        assert(Math.abs(prev.camera.zoom - opening.zoom) < 1e-6, 'Journey must end on the overview');
+      },
+    },
+    {
+      name: 'buildJourney speeds up repeated routes, and slows down and zooms in at new destinations',
+      fn: async () => {
+        const [home, office, resort, beach] = [[-6.9, 107.6], [-6.2, 106.8], [-8.7, 115.2], [-8.75, 115.17]];
+        let clock = Date.parse('2026-03-01T00:00:00Z');
+        const go = (a, b, vehicle, distanceMeters, restHours) => {
+          const startTime = new Date(clock).toISOString();
+          clock += 2 * 3600000;
+          const endTime = new Date(clock).toISOString();
+          clock += restHours * 3600000;
+          return { vehicle, distanceMeters, startTime, endTime, waypoints: [a, b].map(([lat, lng]) => ({ lat, lng })) };
+        };
+        const commute = () => [go(home, office, 'car', 120000, 8), go(office, home, 'car', 120000, 12)];
+        const legs = [
+          ...commute(), ...commute(), ...commute(), ...commute(),
+          go(home, resort, 'plane', 860000, 20), go(resort, beach, 'car', 7000, 3), go(beach, resort, 'car', 7000, 30),
+          go(resort, home, 'plane', 860000, 5),
+        ];
+        const journey = buildJourney({ legs }, { durationSec: 30, width: 400, height: 711 });
+        const timeAt = (meters) => {
+          let t = journey.tStart;
+          while (journey.frameAt(t).dot.m < meters - 1) t += 0.01;
+          return t;
+        };
+        // Legs 3 and 8 cover the same road.
+        const third = timeAt(360000) - timeAt(240000);
+        const eighth = timeAt(960000) - timeAt(840000);
+        assert(eighth < third * 0.75, `Repeated route must speed up: ${third} vs ${eighth}`);
+        assert(journey.stays.length === 2, `Expected office and resort as new, got ${journey.stays.length}`);
+        const stay = journey.stays[1];
+        assert(stay.to - stay.from >= 1.6, 'A new destination needs time on screen');
+        assert(stay.from - journey.stays[0].to >= 1 - 1e-6, 'Travel between stays needs at least a second');
+        assert(Math.abs(journey.nodes[journey.nodes.length - 1].t - journey.tEnd) < 1e-6, 'Track must fill the video');
+        const zoomIn = journey.frameAt((stay.from + stay.to) / 2).camera.zoom;
+        const zoomTravel = journey.frameAt(stay.from - 1).camera.zoom;
+        assert(zoomIn > zoomTravel + 2, `Camera must move in: ${zoomTravel} to ${zoomIn}`);
+        const oneWay = buildJourney({ legs: [legs[8]] }, { durationSec: 15, width: 400, height: 711 });
+        assert(oneWay.stays.length === 1, 'A one-way trip must stay at its destination');
+      },
+    },
+    {
+      name: 'buildJourney unwraps the antimeridian and survives a trip without movement',
+      fn: async () => {
+        const size = { durationSec: 15, width: 400, height: 400 };
+        const leg = (a, b) => ({
+          vehicle: 'plane',
+          distanceMeters: 500000,
+          startTime: '2026-01-01T00:00:00Z',
+          endTime: '2026-01-01T02:00:00Z',
+          waypoints: [a, b].map(([lat, lng]) => ({ lat, lng })),
+        });
+        const xs = buildJourney({ legs: [leg([-17, 178], [-17, -178])] }, size).nodes.map((n) => n.x);
+        assert(Math.max(...xs) - Math.min(...xs) < 0.02, 'Path must cross the antimeridian the short way');
+        const still = buildJourney({ legs: [leg([1, 1], [1, 1])] }, size).frameAt(7);
+        assert(Object.values(still.camera).every(Number.isFinite), 'Camera must stay finite');
+        assert(defaultJourneyTitle({ name: 'Bali', legs: [leg([1, 1], [1, 1])] }) === 'Bali', 'Short trip keeps its name');
       },
     },
     {
