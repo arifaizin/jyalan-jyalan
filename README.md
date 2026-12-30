@@ -21,6 +21,10 @@
 
 ---
 
+## Payments
+
+Pro is bought per imported file. The browser sends only a SHA-256 fingerprint of the file, and Netlify Functions keep who has paid in Netlify Blobs. Without `XENDIT_SECRET_KEY` payments run in demo mode. Run `npm install` once before deploying (the functions need `@netlify/blobs`), `npm test` for the tests, and `npx netlify dev` to try the payment endpoints locally.
+
 ## Running Locally
 
 Because ES modules and Service Workers require HTTP(S) (or `localhost`), serve the project directory with any static file server—zero build step or npm install required:

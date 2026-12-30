@@ -2,6 +2,7 @@ import { createBasemap } from '../map/basemap.js';
 import { buildJourney } from './journey.js';
 import { getVehicleSvg } from '../map/vehicleIcons.js';
 import { VEHICLE_TYPES } from '../parsers/vehicleClassifier.js';
+import { hasPro } from './license.js';
 import { renderSoundtrack } from './soundtrack.js';
 
 export const EXPORT_PRICE_IDR = 10000;
@@ -490,8 +491,14 @@ export function showCanvasMessage(canvas, [width, height], text) {
   return ctx;
 }
 
+/** Checked here as well as in the dialog, so calling the exporter directly is no shortcut. */
+async function requirePro(licenseKey) {
+  if (!(await hasPro(licenseKey))) throw new Error('Pembayaran untuk file ini belum ditemukan.');
+}
+
 /** Recap poster as a 9:16 canvas. */
-export async function createTripPoster({ trip, title, look, watermark = false, width = 2160 }) {
+export async function createTripPoster({ trip, title, look, licenseKey, watermark = false, width = 2160 }) {
+  if (!watermark) await requirePro(licenseKey);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = (width * 16) / 9;
@@ -714,10 +721,14 @@ export async function renderAndRecordTripVideo({
   sound = true,
   watermark = false,
   look = DEFAULT_LOOK,
+  licenseKey,
   mirrorCanvas = null,
   onProgress,
   signal,
 }) {
+  const isFree =
+    watermark && quality === 'free' && fps <= 30 && look.colors === 'single' && look.marker !== 'photo';
+  if (!isFree) await requirePro(licenseKey);
   const [width, height] = EXPORT_ASPECT_RATIOS[aspectRatio][quality];
   const bitrate = VIDEO_BITRATE[quality] * (fps > 30 ? 1.5 : 1);
   const canvas = document.createElement('canvas');

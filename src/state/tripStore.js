@@ -120,6 +120,7 @@ export function normalizeTrip(trip) {
   return {
     id: trip.id || makeId('trip'),
     name: trip.name || 'Untitled Trip',
+    licenseKey: trip.licenseKey, // which imported file this came from; Pro is bought per file
     source: trip.source || trip.sourceFormat || 'custom',
     sourceFormat: trip.sourceFormat || 'flighty-pwa',
     createdAt: trip.createdAt || new Date().toISOString(),

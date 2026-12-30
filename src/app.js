@@ -687,6 +687,7 @@ async function bootstrap() {
                 name: file.name.replace(/\.[^.]+$/, '') || 'Imported Timeline',
                 sourceFormat: parsed.stats?.format || 'semantic',
                 createdAt: new Date().toISOString(),
+                licenseKey: parsed.trips[0].licenseKey,
                 legs: combinedLegs,
               },
             ]

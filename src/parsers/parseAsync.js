@@ -1,3 +1,4 @@
+import { fileLicenseKey } from '../export/license.js';
 import { parseLocationExport } from './googleLocationParser.js';
 
 let workerInstance = null;
@@ -37,7 +38,16 @@ function getWorker() {
  * Parses a File or raw string in a background Web Worker so large Google Location
  * exports never freeze the UI thread. Reports progress via options.onProgress.
  */
-export async function parseLocationExportAsync(fileOrText, fileName = '', { onProgress } = {}) {
+export async function parseLocationExportAsync(fileOrText, fileName = '', options = {}) {
+  const [result, licenseKey] = await Promise.all([
+    parseInBackground(fileOrText, fileName, options),
+    fileLicenseKey(fileOrText || ''),
+  ]);
+  result?.trips?.forEach((trip) => (trip.licenseKey = licenseKey));
+  return result;
+}
+
+async function parseInBackground(fileOrText, fileName, { onProgress }) {
   const worker = getWorker();
   const isFile = typeof File !== 'undefined' && fileOrText instanceof File;
 

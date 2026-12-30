@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v17';
+const CACHE_VERSION = 'jyalan-jyalan-v18';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
@@ -37,6 +37,7 @@ const APP_SHELL_ASSETS = [
   './src/ui/storyPickerModal.js',
   './src/export/videoExporter.js',
   './src/export/journey.js',
+  './src/export/license.js',
   './src/export/soundtrack.js',
   './assets/fonts/bricolage-grotesque-800.woff2',
   './assets/fonts/karla.woff2',
@@ -131,6 +132,11 @@ self.addEventListener('fetch', (event) => {
   }
 
   const url = new URL(request.url);
+
+  // Payment status must always come from the server.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+    return;
+  }
 
   if (url.origin === self.location.origin) {
     event.respondWith(handleLocalAsset(request));

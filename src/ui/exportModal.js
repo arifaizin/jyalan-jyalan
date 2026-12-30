@@ -8,35 +8,11 @@ import {
   showCanvasMessage,
 } from '../export/videoExporter.js';
 import { defaultJourneyTitle, hideFrequentPlaces } from '../export/journey.js';
+import { createPayment, hasPro, isPaymentDone, tripLicenseKey } from '../export/license.js';
 import { escapeHtml } from './playbackHud.js';
-
-const PAID_CACHE_KEY = 'jyalan_paid_exports_v1';
 
 function formatRupiah(amount) {
   return `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
-}
-
-function getPaidExports() {
-  try {
-    return JSON.parse(localStorage.getItem(PAID_CACHE_KEY) || '{}');
-  } catch {
-    return {};
-  }
-}
-
-function markExportPaid(tripId, refId) {
-  try {
-    const map = getPaidExports();
-    map[tripId] = { refId, paidAt: Date.now() };
-    localStorage.setItem(PAID_CACHE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function isTripExportPaid(tripId) {
-  const map = getPaidExports();
-  return Boolean(map[tripId]?.paidAt);
 }
 
 /** Square crop for the round marker, a little above the middle where faces usually are. */
@@ -136,94 +112,72 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     }
   }
 
-  async function openQrisPaymentFlow(options, onPaid) {
-    const { trip, aspectRatio } = options;
+  async function openQrisPaymentFlow(licenseKey, onPaid) {
     const qrisPanel = modalHost.querySelector('#qris-payment-panel');
     const actionArea = modalHost.querySelector('#export-actions-area');
-    const qrBox = modalHost.querySelector('#qris-svg-box');
-    const qrModeBadge = modalHost.querySelector('#qris-mode-badge');
     const qrStatusText = modalHost.querySelector('#qris-status-text');
     const btnSimulate = modalHost.querySelector('#btn-qris-simulate');
 
-    if (actionArea) actionArea.classList.add('hidden');
-    if (qrisPanel) qrisPanel.classList.remove('hidden');
-    if (qrStatusText) qrStatusText.textContent = 'Membuat kode QRIS Rp 10.000...';
+    actionArea.classList.add('hidden');
+    qrisPanel.classList.remove('hidden');
+    btnSimulate.classList.add('hidden');
+    modalHost.querySelector('#qris-svg-box').innerHTML = '';
+    qrStatusText.textContent = 'Membuat kode QRIS Rp 10.000...';
 
-    const isLocalStatic =
-      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-
-    let session;
+    let order;
     try {
-      if (isLocalStatic) {
-        session = {
-          mode: 'demo',
-          id: `demo_qr_${Date.now().toString(36)}`,
-          amount: EXPORT_PRICE_IDR,
-          qr_string: `00020101021226610014ID.CO.QRIS.WWW5204599953033605405100005802ID5913JYALAN-JYALAN6007JAKARTA6304DEMO`,
-        };
-      } else {
-        const res = await fetch('/api/qris/create', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tripTitle: trip.name || trip.title, aspectRatio }),
-        });
-        session = await res.json();
-        if (!res.ok) throw new Error(session?.error || 'Gagal membuat QRIS');
-      }
+      order = await createPayment(licenseKey);
     } catch (err) {
       showToast(err?.message || 'Gagal menghubungi gateway QRIS', 'error');
-      if (qrisPanel) qrisPanel.classList.add('hidden');
-      if (actionArea) actionArea.classList.remove('hidden');
+      qrisPanel.classList.add('hidden');
+      actionArea.classList.remove('hidden');
       return;
     }
+    // Cancelled or closed while the code was being made.
+    if (!qrisPanel.isConnected || qrisPanel.classList.contains('hidden')) return;
 
-    if (qrBox) {
-      qrBox.innerHTML = renderQrSvg(session.qr_string);
-    }
-    if (qrModeBadge) {
-      qrModeBadge.textContent =
-        session.mode === 'xendit' ? 'Xendit QRIS Live' : 'Demo QRIS (Sandbox)';
-    }
-    if (qrStatusText) {
-      qrStatusText.textContent = 'Scan QRIS dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking';
-    }
-
-    const completePaid = () => {
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
-      markExportPaid(trip.id, session.id);
-      if (qrisPanel) qrisPanel.classList.add('hidden');
-      showToast('Pembayaran QRIS Rp 10.000 berhasil!', 'success');
+    let completed = false;
+    const completePaid = (message) => {
+      if (completed) return;
+      completed = true;
+      clearInterval(pollTimer);
+      pollTimer = null;
+      qrisPanel.classList.add('hidden');
+      showToast(message, 'success');
       onPaid();
     };
 
-    if (session.mode === 'demo' && btnSimulate) {
-      btnSimulate.classList.remove('hidden');
-      btnSimulate.onclick = async () => {
-        if (!isLocalStatic) {
-          await fetch(`/api/qris/status?id=${encodeURIComponent(session.id)}&simulate=1`).catch(() => null);
-        }
-        completePaid();
-      };
-    } else if (btnSimulate) {
-      btnSimulate.classList.add('hidden');
+    if (order.paid) {
+      completePaid('File ini sudah pernah dibayar. Pro langsung aktif.');
+      return;
     }
 
-    if (session.mode === 'xendit') {
-      pollTimer = setInterval(async () => {
+    modalHost.querySelector('#qris-svg-box').innerHTML = renderQrSvg(order.qr_string);
+    modalHost.querySelector('#qris-mode-badge').textContent =
+      order.mode === 'xendit' ? 'Xendit QRIS Live' : 'Demo QRIS (Sandbox)';
+    qrStatusText.textContent = 'Scan QRIS dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking';
+
+    const paidMessage = 'Pembayaran QRIS Rp 10.000 berhasil!';
+    if (order.mode === 'demo') {
+      btnSimulate.classList.remove('hidden');
+      btnSimulate.onclick = async () => {
         try {
-          const r = await fetch(`/api/qris/status?id=${encodeURIComponent(session.id)}`);
-          const st = await r.json();
-          if (st?.paid) {
-            completePaid();
-          }
-        } catch {
-          // ignore transient poll errors
+          if (await isPaymentDone(order.id, { simulate: true })) completePaid(paidMessage);
+          else showToast('Simulasi tidak diterima server', 'error');
+        } catch (err) {
+          showToast(err.message, 'error');
         }
-      }, 3000);
+      };
+      return;
     }
+    clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+      try {
+        if (await isPaymentDone(order.id)) completePaid(paidMessage);
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 3000);
   }
 
   function open() {
@@ -237,7 +191,9 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     // Studio playback behind the dialog starves the preview and the export on long trips.
     store.setPlayback({ isPlaying: false });
 
-    const isPaid = () => isTripExportPaid(trip.id);
+    let licenseKey = null;
+    let paid = false;
+    let checkingPayment = true;
 
     modalHost.innerHTML = `
       <div class="modal-backdrop" id="export-modal-backdrop">
@@ -352,7 +308,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                   <div class="tier-card-body">
                     <div class="tier-head">
                       <strong>Export Pro</strong>
-                      <span class="tier-price pro-price">${isPaid() ? 'Paid ✓' : formatRupiah(EXPORT_PRICE_IDR)}</span>
+                      <span class="tier-price pro-price" id="pro-price">${formatRupiah(EXPORT_PRICE_IDR)}</span>
                     </div>
                     <p>Tanpa watermark • 1080p/4K, 60 fps • Warna per destinasi, foto penanda &amp; poster</p>
                   </div>
@@ -396,10 +352,11 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                   <strong class="qris-amount">${formatRupiah(EXPORT_PRICE_IDR)}</strong>
                 </div>
                 <div id="qris-svg-box" class="qris-svg-box"></div>
-                <p id="qris-status-text" class="qris-status-text"></p>
+                <p id="qris-status-text" class="qris-status-text" role="status"></p>
+                <p class="qris-status-text">Sekali bayar untuk file ini. Unggah file yang sama di perangkat lain, Pro tetap aktif.</p>
                 <div class="qris-btn-row">
-                  <button type="button" id="btn-qris-simulate" class="btn-primary hidden">Simulasi Bayar Berhasil (Demo)</button>
-                  <button type="button" id="btn-qris-cancel" class="btn-ghost">Batal</button>
+                  <button type="button" id="btn-qris-simulate" class="btn btn-primary hidden">Simulasi Bayar Berhasil (Demo)</button>
+                  <button type="button" id="btn-qris-cancel" class="btn btn-ghost">Batal</button>
                 </div>
               </div>
 
@@ -453,6 +410,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         durationSec: Number(modalHost.querySelector('#export-duration').value),
         sound: modalHost.querySelector('#export-sound').checked,
         watermark: free,
+        licenseKey,
         look: {
           marker: markerSelect.value,
           photo,
@@ -473,7 +431,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       const { free: size } = EXPORT_ASPECT_RATIOS['9:16'];
       showCanvasMessage(previewCanvas, size, 'Membuat poster…');
       try {
-        const poster = await createTripPoster({ ...readOptions(), watermark: !isPaid(), width: size[0] });
+        const poster = await createTripPoster({ ...readOptions(), watermark: !paid, width: size[0] });
         // The dialog may have moved on or closed while the map was loading.
         if (request === posterRequest && previewCanvas.isConnected) {
           previewCanvas.getContext('2d').drawImage(poster, 0, 0);
@@ -534,11 +492,33 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       if (free && markerSelect.value === 'photo') markerSelect.value = 'dot';
       syncPhotoRow();
 
-      const pay = `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS`;
-      if (free) btnStart.textContent = 'Export Preview Gratis (720p + Watermark)';
-      else if (view === 'poster') btnStart.textContent = isPaid() ? 'Unduh Poster PNG' : `${pay} & Unduh Poster`;
-      else btnStart.textContent = isPaid() ? 'Export Pro Sekarang (Sudah Dibayar)' : `${pay} & Export`;
+      syncPayment();
       rebuildPreview();
+    }
+
+    function syncPayment() {
+      const free = isFree();
+      const pay = `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS`;
+      modalHost.querySelector('#pro-price').textContent = paid ? 'Paid ✓' : formatRupiah(EXPORT_PRICE_IDR);
+      btnStart.disabled = checkingPayment && !free;
+      if (free) btnStart.textContent = 'Export Preview Gratis (720p + Watermark)';
+      else if (checkingPayment) btnStart.textContent = 'Memeriksa status Pro…';
+      else if (view === 'poster') btnStart.textContent = paid ? 'Unduh Poster PNG' : `${pay} & Unduh Poster`;
+      else btnStart.textContent = paid ? 'Export Pro Sekarang (Sudah Dibayar)' : `${pay} & Export`;
+    }
+
+    async function checkPayment() {
+      try {
+        licenseKey = await tripLicenseKey(trip);
+        paid = await hasPro(licenseKey);
+      } catch (err) {
+        // Paying stays possible: the server answers "already paid" instead of charging twice.
+        if (btnStart.isConnected) showToast(err.message, 'error');
+      }
+      checkingPayment = false;
+      if (!btnStart.isConnected) return;
+      syncPayment();
+      if (paid && view === 'poster') rebuildPreview();
     }
 
     function syncPhotoRow() {
@@ -631,11 +611,19 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     btnStart.addEventListener('click', () => {
       const options = readOptions();
       const run = () => (view === 'poster' ? downloadPoster(options) : startVideoRender(options));
-      if (options.watermark || isPaid()) run();
-      else openQrisPaymentFlow(options, run);
+      if (options.watermark || paid) {
+        run();
+        return;
+      }
+      openQrisPaymentFlow(licenseKey, () => {
+        paid = true;
+        syncPayment();
+        run();
+      });
     });
 
     syncDialog();
+    checkPayment();
   }
 
   return { open, close: closeModal };
