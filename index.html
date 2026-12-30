@@ -54,6 +54,7 @@
           </a>
           <nav class="lp-nav-links" aria-label="Landing navigation">
             <a href="#lp-services">Fitur</a>
+            <a href="#lp-guide">Cara Ambil File</a>
             <a href="#lp-packages">Cerita</a>
             <a href="#lp-pricing">Harga QRIS</a>
             <a href="#lp-stories">Tips</a>
@@ -79,6 +80,7 @@
             </div>
             <input id="landing-file-input" type="file" accept=".json,.geojson,.gpx" class="sr-only" tabindex="-1" aria-hidden="true" />
 
+            <a class="lp-hero-help" href="#lp-guide">Belum punya filenya? Lihat caranya</a>
             <ul class="lp-hero-meta">
               <li>Preview 720p gratis</li>
               <li>Tanpa login</li>
@@ -123,10 +125,62 @@
         </div>
       </div>
 
-      <!-- 02: Cerita -->
+      <!-- 02: Cara ambil file -->
+      <div id="lp-guide" class="lp-container lp-guide">
+        <div class="lp-guide-head">
+          <span class="lp-num">02</span>
+          <div>
+            <h2>Cara Ambil File JSON</h2>
+            <p>Riwayat perjalananmu tersimpan di HP, di fitur <strong>Linimasa</strong> (Timeline) Google Maps. Ekspor dulu dari sana, lalu buka filenya di sini. Paling praktis: buka situs ini di HP yang sama.</p>
+          </div>
+        </div>
+        <div class="lp-guide-cards">
+          <article class="lp-guide-card">
+            <h3>Android</h3>
+            <p>Lewat Setelan HP, bukan aplikasi Google Maps.</p>
+            <ol>
+              <li><span>Buka aplikasi <strong>Setelan</strong> di HP.</span></li>
+              <li><span>Ketuk <strong>Lokasi</strong>, <strong>Layanan lokasi</strong>, lalu <strong>Linimasa</strong>.</span></li>
+              <li><span>Ketuk <strong>Ekspor data Linimasa</strong>, lalu <strong>Lanjutkan</strong>.</span></li>
+              <li><span>Pilih folder, misalnya Download, lalu ketuk <strong>Simpan</strong>.</span></li>
+              <li><span>Tunggu notifikasi <strong>Ekspor selesai</strong>.</span></li>
+            </ol>
+            <p class="lp-guide-file">Hasilnya: <code>Timeline.json</code></p>
+          </article>
+          <article class="lp-guide-card">
+            <h3>iPhone &amp; iPad</h3>
+            <p>Lewat aplikasi Google Maps.</p>
+            <ol>
+              <li><span>Buka <strong>Google Maps</strong>, lalu ketuk foto profilmu.</span></li>
+              <li><span>Ketuk <strong>Setelan</strong>, lalu <strong>Konten pribadi</strong> (di sebagian versi: <strong>Lokasi &amp; Privasi</strong>).</span></li>
+              <li><span>Ketuk <strong>Ekspor data Linimasa</strong>.</span></li>
+              <li><span>Pilih <strong>Simpan ke File</strong>.</span></li>
+              <li><span>Tentukan folder, lalu ketuk <strong>Simpan</strong>.</span></li>
+            </ol>
+            <p class="lp-guide-file">Hasilnya: <code>location-history.json</code></p>
+          </article>
+        </div>
+        <div class="lp-guide-more">
+          <details>
+            <summary>Mau pakai laptop atau komputer?</summary>
+            <p>Linimasa tidak tersedia di Google Maps versi komputer. Ekspor dari HP, kirim filenya ke komputer (misalnya lewat Google Drive atau kabel), lalu buka di sini. Punya arsip lama dari Google Takeout? <code>Records.json</code> dan file di folder <code>Semantic Location History</code> juga bisa dipakai.</p>
+          </details>
+          <details>
+            <summary>Menu Linimasa tidak ada?</summary>
+            <p>Perbarui aplikasi Google Maps, lalu cari kata &ldquo;Linimasa&rdquo; atau &ldquo;Timeline&rdquo; di kolom pencarian Setelan, karena letak menu bisa berbeda di tiap merek HP. Linimasa tidak tersedia di perangkat Android Go.</p>
+          </details>
+          <details>
+            <summary>File kosong atau perjalanan lama hilang?</summary>
+            <p>Yang diekspor hanya perjalanan yang terekam saat Linimasa aktif dan tersimpan di HP itu. Data lama juga bisa hilang kalau <strong>Hapus otomatis</strong> aktif. Untuk mulai merekam, buka Google Maps, ketuk foto profil, <strong>Linimasa Anda</strong>, lalu nyalakan Linimasa di setelan lokasi &amp; privasi.</p>
+          </details>
+        </div>
+        <p class="lp-guide-source">Langkah mengikuti <a href="https://support.google.com/maps/answer/6258979?hl=id" target="_blank" rel="noopener">Bantuan Google Maps</a>. Nama menu bisa sedikit berbeda tergantung versi.</p>
+      </div>
+
+      <!-- 03: Cerita -->
       <div id="lp-packages" class="lp-container lp-packages">
         <div class="lp-copy">
-          <span class="lp-num">02</span>
+          <span class="lp-num">03</span>
           <h2>Pilihan Cerita</h2>
           <p>Dari liburan pulau tropis sampai keliling Eropa. Satu klik untuk melihat rutenya beranimasi.</p>
           <button id="btn-landing-open-studio" class="lp-btn" type="button">Masuk ke Studio</button>
@@ -164,11 +218,11 @@
       </div>
     </div>
 
-    <!-- 03: Harga -->
+    <!-- 04: Harga -->
     <div id="lp-pricing" class="lp-pricing">
       <div class="lp-container">
         <div class="lp-banner">
-          <span class="lp-num">03</span>
+          <span class="lp-num">04</span>
           <div>
             <h2>Hemat 10x lebih murah, bayar QRIS saat export</h2>
             <ul class="lp-pay">
@@ -199,12 +253,12 @@
       </div>
     </div>
 
-    <!-- 04: Tips, CTA, footer -->
+    <!-- 05: Tips, CTA, footer -->
     <div id="lp-stories" class="lp-bottom">
       <div class="lp-container">
         <div class="lp-tiles">
           <div class="lp-tiles-left">
-            <h2><span class="lp-num">04</span>Tips Video</h2>
+            <h2><span class="lp-num">05</span>Tips Video</h2>
             <article class="lp-tile">
               <img src="./assets/illustrations/tile-recap.svg" width="560" height="780" loading="lazy" alt="Dua pelancong tanpa wajah melambai dari balon udara di atas awan" />
               <div class="lp-tile-body">
@@ -239,6 +293,7 @@
           </a>
           <nav aria-label="Footer">
             <a href="#lp-services">Fitur</a>
+            <a href="#lp-guide">Cara Ambil File</a>
             <a href="#lp-packages">Cerita</a>
             <a href="#lp-pricing">Harga QRIS</a>
             <a href="#lp-stories">Tips</a>

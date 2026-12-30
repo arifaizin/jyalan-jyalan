@@ -50,12 +50,12 @@ http://localhost:8080/
 
 ## Exporting Google Location History / Google Maps Timeline JSON
 
-1. **Google Maps On-Device Timeline (Android / iOS — Recommended):**
-   - Open **Google Maps** → tap your profile icon → **Your Timeline**.
-   - Open **Settings / Location & privacy settings** → **Export Timeline data** (Android) or **Export Timeline** to save your `Timeline.json` (`semanticSegments[]`).
-2. **Google Takeout (Legacy Semantic Location History / `Records.json`):**
-   - Go to [takeout.google.com](https://takeout.google.com), select **Location History (Timeline)**, and export as **JSON**.
-   - Inside the archive, import either monthly files under `Semantic Location History/YYYY/YYYY_MONTH.json` or `Records.json`.
+1. **Google Maps on-device Timeline (recommended):**
+   - **Android:** phone **Settings** → **Location** → **Location services** → **Timeline** → **Export Timeline data**. Saves `Timeline.json` (`semanticSegments[]`).
+   - **iPhone / iPad:** Google Maps app → profile picture → **Settings** → **Personal content** (or **Location & Privacy**) → **Export Timeline data** → **Save to Files**. Saves `location-history.json`.
+   - Steps follow [Google Maps Help](https://support.google.com/maps/answer/6258979). Timeline is not available on Google Maps for desktop.
+2. **Older Google Takeout archives:**
+   - Import the monthly files under `Semantic Location History/YYYY/YYYY_MONTH.json`, or `Records.json`.
 3. In Jyalan-Jyalan, click **Import Google Export** (or drag and drop the `.json` file into the modal) to parse and animate your trips—or click **Load Sample Takeout JSON** to try an instant built-in demo.
 
 ---

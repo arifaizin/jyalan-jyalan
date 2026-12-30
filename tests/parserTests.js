@@ -100,6 +100,32 @@ export async function runParserTests() {
       },
     },
     {
+      name: 'iPhone location-history.json: minute offsets keep each leg on its own part of the path',
+      fn: async () => {
+        const day = '2026-07-01T';
+        const pt = (lat, min) => ({ point: `geo:${lat},106.8`, durationMinutesOffsetFromStartTime: String(min) });
+        const act = (from, to, a, b) => ({
+          startTime: `${day}${from}:00+07:00`,
+          endTime: `${day}${to}:00+07:00`,
+          activity: { start: `geo:${a},106.8`, end: `geo:${b},106.8`, topCandidate: { type: 'walking' } },
+        });
+        const data = [
+          {
+            startTime: `${day}08:00:00+07:00`,
+            endTime: `${day}10:00:00+07:00`,
+            timelinePath: [pt(-6.2, 5), pt(-6.21, 15), pt(-6.3, 80), pt(-6.31, 95)],
+          },
+          act('08:00', '08:20', -6.199, -6.211),
+          act('09:15', '09:40', -6.299, -6.311),
+        ];
+        const res = parseLocationExport(JSON.stringify(data), 'location-history.json');
+        assert(res.stats.format === 'timeline', 'Expected timeline format');
+        const lats = res.trips.flatMap((t) => t.legs).map((l) => l.waypoints.map((w) => w.lat).join());
+        assert(lats[0] === '-6.199,-6.2,-6.21,-6.211', `Leg 0 path: ${lats[0]}`);
+        assert(lats[1] === '-6.299,-6.3,-6.31,-6.311', `Leg 1 path: ${lats[1]}`);
+      },
+    },
+    {
       name: 'Format A: Google Takeout Semantic Location History parses SAMPLE_GOOGLE_TAKEOUT_JSON cleanly',
       fn: async () => {
         assert(detectExportFormat(SAMPLE_GOOGLE_TAKEOUT_JSON) === 'semantic', 'Expected semantic format');

@@ -556,7 +556,11 @@ function parseTimelineExport(data, warnings) {
       for (const p of seg.timelinePath) {
         const c = parseLatLngValue(p.point ?? p);
         if (!c) continue;
-        const ms = parseTimestampMs(p.time, p.timestampMs);
+        // iPhone exports give minutes since the segment start instead of a time
+        const offsetMin = Number(p.durationMinutesOffsetFromStartTime ?? NaN);
+        const ms =
+          parseTimestampMs(p.time, p.timestampMs) ??
+          (Number.isFinite(startMs) && Number.isFinite(offsetMin) ? startMs + offsetMin * 60000 : null);
         pts.push({ ...c, ms, timestamp: toIsoStringOrNull(ms), label: '' });
       }
       totalPoints += pts.length;
