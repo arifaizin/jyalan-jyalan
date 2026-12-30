@@ -17,7 +17,7 @@ import urllib.request
 
 import websockets
 
-PROJECT_ROOT = r"C:\Users\Dicoding\.gemini\antigravity\scratch\flighty-pwa"
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARTIFACT_DIR = r"C:\Users\Dicoding\.gemini\antigravity\brain\fa822aea-8a79-4a7b-9e3c-bc35ef83af71"
 CHROME_EXE = r"C:\Users\Dicoding\AppData\Local\ms-playwright\chromium-1208\chrome-win64\chrome.exe"
 
@@ -293,6 +293,10 @@ async def run_browser_e2e(base_url):
         brand = await client.eval("document.querySelector('.brand-name')?.textContent?.trim()")
         assert "Jyalan-Jyalan" in title and brand == "Jyalan-Jyalan", f"Branding mismatch: title={title}, brand={brand}"
         print(f"Branding OK: title='{title}', brand='{brand}'")
+
+        # The app opens on the landing page; the map only has a size once the Studio is visible
+        await client.eval("window.__wayflight.enterStudio()")
+        await asyncio.sleep(1)
 
         # 2b. Verify canvas rendered non-uniform pixels (offline vector map + route + marker)
         canvas_stats = await client.eval("""(() => {

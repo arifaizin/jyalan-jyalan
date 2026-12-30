@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v16';
+const CACHE_VERSION = 'jyalan-jyalan-v17';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
@@ -11,6 +11,13 @@ const APP_SHELL_ASSETS = [
   './assets/icon-512.svg',
   './assets/icon-192.png',
   './assets/icon-512.png',
+  './assets/fonts/plus-jakarta-sans.woff2',
+  './assets/illustrations/hero.svg',
+  './assets/illustrations/story-bali.svg',
+  './assets/illustrations/story-kyoto.svg',
+  './assets/illustrations/story-europe.svg',
+  './assets/illustrations/tile-recap.svg',
+  './assets/illustrations/tile-privacy.svg',
   './src/app.js',
   './src/data/sampleTrips.js',
   './src/data/worldCoastlines.js',

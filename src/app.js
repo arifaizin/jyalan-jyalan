@@ -1,5 +1,5 @@
 import { VEHICLE_META } from './parsers/vehicleClassifier.js';
-import { SAMPLE_TRIPS } from './data/sampleTrips.js';
+import { SAMPLE_TRIPS, SAMPLE_GOOGLE_TAKEOUT_JSON } from './data/sampleTrips.js';
 import { parseLocationExportAsync } from './parsers/parseAsync.js';
 import { sampleLegAtProgress } from './map/geoMath.js';
 import { FlightyMapCanvas } from './map/mapCanvas.js';
@@ -54,7 +54,6 @@ async function bootstrap() {
   const btnBackLanding = document.getElementById('btn-back-landing');
   const btnLandingStudio = document.getElementById('btn-landing-studio');
   const btnLandingOpenStudio = document.getElementById('btn-landing-open-studio');
-  const btnLandingSample = document.getElementById('btn-landing-sample');
   const landingDropzone = document.getElementById('landing-dropzone');
   const landingFileInput = document.getElementById('landing-file-input');
 
@@ -710,12 +709,21 @@ async function bootstrap() {
   btnBackLanding?.addEventListener('click', exitToLanding);
   btnLandingStudio?.addEventListener('click', enterStudio);
   btnLandingOpenStudio?.addEventListener('click', enterStudio);
-  btnLandingSample?.addEventListener('click', () => {
-    store.selectTrip(SAMPLE_TRIPS[0].id);
+  async function openSample(sampleId) {
+    let sample = SAMPLE_TRIPS.find((t) => t.id === sampleId);
+    if (!sample) {
+      const parsed = await parseLocationExportAsync(new File([SAMPLE_GOOGLE_TAKEOUT_JSON], 'sample.json'), 'sample.json');
+      sample = { ...parsed.trips[0], name: 'London → Amsterdam' };
+    }
+    // Importing a file replaces the bundled samples, so add this one back next to the user's trips
+    const existing = store.state.trips.find((t) => t.id === sample.id || t.name === sample.name);
+    if (existing) store.selectTrip(existing.id);
+    else store.addImportedTrips([sample]);
+    const trip = store.getActiveTrip();
     storyPicker.showPicker({
-      fileName: 'Sample Timeline (2025–2026)',
-      trips: [SAMPLE_TRIPS[0]],
-      stats: { totalPoints: 28, totalLegs: SAMPLE_TRIPS[0].legs.length },
+      fileName: trip.name,
+      trips: [trip],
+      stats: { totalPoints: trip.legs.reduce((n, l) => n + (l.waypoints?.length || 0), 0) },
       onConfirm: (filterPatch, label) => {
         enterStudio();
         store.setTimelineFilter(filterPatch);
@@ -730,6 +738,18 @@ async function bootstrap() {
       onChangeFile: () => {
         landingFileInput?.click();
       }
+    });
+  }
+
+  document.querySelectorAll('[data-sample]').forEach((btn) => {
+    btn.addEventListener('click', () => openSample(btn.dataset.sample));
+  });
+
+  const carouselEl = document.getElementById('lp-carousel');
+  document.querySelectorAll('[data-carousel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const step = carouselEl.firstElementChild.offsetWidth + 24;
+      carouselEl.scrollBy({ left: step * Number(btn.dataset.carousel), behavior: 'smooth' });
     });
   });
 
