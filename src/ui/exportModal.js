@@ -31,11 +31,53 @@ async function loadMarkerPhoto(file) {
 
 const exportKind = (jenis, { watermark }) => ({ jenis, paket: watermark ? 'gratis' : 'pro' });
 
-function renderQrSvg(qrString) {
+function makeQr(text) {
   const qr = qrcode(0, 'M');
-  qr.addData(qrString);
+  qr.addData(text);
   qr.make();
-  return qr.createSvgTag({ cellSize: 5, margin: 3, scalable: true });
+  return qr;
+}
+
+function renderQrSvg(qrString) {
+  return makeQr(qrString).createSvgTag({ cellSize: 5, margin: 3, scalable: true });
+}
+
+/** QRIS as a picture, for people who pay on the same phone by choosing it from their gallery. */
+function drawQrImage(order) {
+  const qr = makeQr(order.qr_string);
+  const count = qr.getModuleCount();
+  const cell = Math.floor(640 / count); // whole pixels keep the code sharp enough to scan
+  const canvas = document.createElement('canvas');
+  canvas.width = 800;
+  canvas.height = 1040;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = '#000000';
+  const [left, top] = [Math.round((canvas.width - cell * count) / 2), 200];
+  for (let row = 0; row < count; row += 1) {
+    for (let col = 0; col < count; col += 1) {
+      if (qr.isDark(row, col)) ctx.fillRect(left + col * cell, top + row * cell, cell, cell);
+    }
+  }
+
+  const write = (text, y, font) => {
+    ctx.font = `${font} "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillText(text, canvas.width / 2, y, canvas.width - 60);
+  };
+  const expiry = new Date(order.expires_at).toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#16225A';
+  write('QRIS • Jyalan-Jyalan Pro', 80, '700 38px');
+  write(formatRupiah(EXPORT_PRICE_IDR), 142, '800 48px');
+  write(`Bayar sebelum ${expiry}`, 912, '700 32px');
+  write(order.id, 962, '500 24px');
+  return canvas;
 }
 
 export function createExportVideoModal({ modalHost, store, showToast, onChangeStory, onEditRoute }) {
@@ -170,8 +212,15 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     modalHost.querySelector('#qris-mode-badge').textContent =
       { live: 'QRIS via Midtrans', sandbox: 'Midtrans mode tes' }[order.mode] || 'Mode demo';
     modalHost.querySelector('#qris-order-id').textContent = `Nomor pesanan: ${order.id}`;
+    const btnDownload = modalHost.querySelector('#btn-qris-download');
+    btnDownload.classList.toggle('hidden', !order.qr_string);
+    btnDownload.onclick = () =>
+      drawQrImage(order).toBlob((blob) => {
+        triggerDownload(blob, `qris-${order.id}.png`);
+        showToast('QRIS tersimpan. Di aplikasi pembayaran, pilih scan lalu ambil gambar dari galeri.', 'success');
+      }, 'image/png');
     track('qris_tampil', { mode: order.mode });
-    qrStatusText.textContent = 'Scan QRIS dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking';
+    qrStatusText.textContent = 'Scan dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking. Bayar dari HP yang sama? Unduh QRIS, lalu pilih dari galeri di aplikasi pembayaran.';
 
     const paidMessage = 'Pembayaran QRIS Rp 10.000 berhasil!';
     if (order.mode === 'demo') {
@@ -379,6 +428,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                 </p>
                 <div class="qris-btn-row">
                   <button type="button" id="btn-qris-simulate" class="btn btn-primary hidden">Simulasi Bayar Berhasil (Demo)</button>
+                  <button type="button" id="btn-qris-download" class="btn btn-ghost">Unduh QRIS</button>
                   <button type="button" id="btn-qris-cancel" class="btn btn-ghost">Batal</button>
                 </div>
               </div>
