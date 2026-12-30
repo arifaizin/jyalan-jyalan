@@ -152,9 +152,18 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       return;
     }
 
-    modalHost.querySelector('#qris-svg-box').innerHTML = renderQrSvg(order.qr_string);
+    const qrBox = modalHost.querySelector('#qris-svg-box');
+    if (order.qr_string) {
+      qrBox.innerHTML = renderQrSvg(order.qr_string);
+    } else {
+      const image = new Image();
+      image.alt = 'Kode QRIS';
+      image.src = order.qr_image;
+      qrBox.replaceChildren(image);
+    }
     modalHost.querySelector('#qris-mode-badge').textContent =
-      order.mode === 'xendit' ? 'Xendit QRIS Live' : 'Demo QRIS (Sandbox)';
+      { live: 'QRIS via Midtrans', sandbox: 'Midtrans mode tes' }[order.mode] || 'Mode demo';
+    modalHost.querySelector('#qris-order-id').textContent = `Nomor pesanan: ${order.id}`;
     qrStatusText.textContent = 'Scan QRIS dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking';
 
     const paidMessage = 'Pembayaran QRIS Rp 10.000 berhasil!';
@@ -348,12 +357,18 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
               <div id="qris-payment-panel" class="qris-panel hidden">
                 <div class="qris-header">
                   <span class="qris-badge">QRIS</span>
-                  <span id="qris-mode-badge" class="qris-mode-pill">Xendit QRIS</span>
+                  <span id="qris-mode-badge" class="qris-mode-pill">QRIS via Midtrans</span>
                   <strong class="qris-amount">${formatRupiah(EXPORT_PRICE_IDR)}</strong>
                 </div>
                 <div id="qris-svg-box" class="qris-svg-box"></div>
                 <p id="qris-status-text" class="qris-status-text" role="status"></p>
                 <p class="qris-status-text">Sekali bayar untuk file ini. Unggah file yang sama di perangkat lain, Pro tetap aktif.</p>
+                <p id="qris-order-id" class="qris-status-text"></p>
+                <p class="qris-status-text">
+                  Dengan membayar, kamu menyetujui
+                  <a href="./syarat-ketentuan.html" target="_blank" rel="noopener">syarat &amp; ketentuan</a> dan
+                  <a href="./syarat-ketentuan.html#pengembalian-dana" target="_blank" rel="noopener">kebijakan pengembalian dana</a>.
+                </p>
                 <div class="qris-btn-row">
                   <button type="button" id="btn-qris-simulate" class="btn btn-primary hidden">Simulasi Bayar Berhasil (Demo)</button>
                   <button type="button" id="btn-qris-cancel" class="btn btn-ghost">Batal</button>

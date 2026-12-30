@@ -12,28 +12,33 @@ function memoryStore() {
   return {
     get: async (key) => (data.has(key) ? JSON.parse(data.get(key)) : null),
     setJSON: async (key, value) => void data.set(key, JSON.stringify(value)),
+    delete: async (key) => void data.delete(key),
   };
 }
 
-/** Stand-in for Xendit: `payments[qrId]` is what its payments endpoint would list. */
-function fakeXendit() {
-  const payments = {};
-  let created = 0;
-  const request = async (url, { method = 'GET' } = {}) => {
-    if (method === 'POST') {
-      created += 1;
-      return Response.json({ id: `qr_${created}`, qr_string: 'QR', status: 'ACTIVE' });
+/** Stand-in for Midtrans, which reports failures as HTTP 200 with a status_code in the body. */
+function fakeMidtrans() {
+  const orders = {};
+  const calls = [];
+  const request = async (url, { body, headers }) => {
+    calls.push({ url, headers });
+    if (body) {
+      const { order_id, gross_amount } = JSON.parse(body).transaction_details;
+      orders[order_id] = { order_id, gross_amount: `${gross_amount}.00`, currency: 'IDR', transaction_status: 'pending', status_code: '201' };
+      const actions = [{ name: 'generate-qr-code', url: 'https://api.midtrans.com/v2/qris/x/qr-code' }];
+      return Response.json({ ...orders[order_id], actions });
     }
-    return Response.json({ data: payments[url.split('/').at(-2)] || [] });
+    return Response.json(orders[url.split('/').at(-2)] || { status_code: '404', status_message: "Transaction doesn't exist." });
   };
-  return { request, payments, created: () => created };
+  const pay = (id, change = {}) => Object.assign(orders[id], { transaction_status: 'settlement', status_code: '200' }, change);
+  return { request, orders, calls, pay, created: () => Object.keys(orders).length };
 }
 
 function live(overrides = {}) {
-  const xendit = fakeXendit();
+  const midtrans = fakeMidtrans();
   const store = memoryStore();
-  const options = { store, xenditKey: 'xnd_production_x', request: xendit.request, ...overrides };
-  return { xendit, store, options, payments: createPayments(options) };
+  const options = { store, serverKey: 'Mid-server-x', isProduction: true, request: midtrans.request, ...overrides };
+  return { midtrans, store, options, payments: createPayments(options) };
 }
 
 test('parser and journey tests', async () => {
@@ -42,10 +47,10 @@ test('parser and journey tests', async () => {
 });
 
 test('a payment unlocks its own file on every device, and no other file', async () => {
-  const { xendit, options, payments } = live();
+  const { midtrans, options, payments } = live();
   const order = await payments.createOrder(ALICE);
   assert.equal(await payments.settle(order.id), false);
-  xendit.payments[order.id] = [{ status: 'SUCCEEDED', amount: 10000 }];
+  midtrans.pay(order.id);
   assert.equal(await payments.settle(order.id), true);
 
   const otherDevice = createPayments(options);
@@ -55,31 +60,39 @@ test('a payment unlocks its own file on every device, and no other file', async 
 });
 
 test('paying and closing the tab still unlocks on the next visit', async () => {
-  const { xendit, payments } = live();
+  const { midtrans, payments } = live();
   const order = await payments.createOrder(ALICE);
-  xendit.payments[order.id] = [{ status: 'SUCCEEDED', amount: 10000 }];
+  midtrans.pay(order.id);
   assert.equal(await payments.isPro(ALICE), true);
 });
 
 test('simulating, made-up codes, failed and too small payments unlock nothing', async () => {
-  const { xendit, payments } = live();
+  const { midtrans, payments } = live();
   const order = await payments.createOrder(ALICE);
   assert.equal(await payments.settle(order.id, { simulate: true }), false);
   assert.equal(await payments.settle('demo_qr_1', { simulate: true }), null);
   assert.equal(await payments.settle('../paid/x'), null);
-  xendit.payments[order.id] = [{ status: 'FAILED', amount: 10000 }, { status: 'SUCCEEDED', amount: 1 }];
-  assert.equal(await payments.settle(order.id), false);
+  for (const bad of [
+    { transaction_status: 'deny' },
+    { transaction_status: 'expire' },
+    { gross_amount: '1.00' },
+    { gross_amount: '10000.00', currency: 'USD' },
+    { currency: 'IDR', fraud_status: 'challenge' },
+  ]) {
+    midtrans.pay(order.id, bad);
+    assert.equal(await payments.settle(order.id), false, JSON.stringify(bad));
+  }
   assert.equal(await payments.isPro(ALICE), false);
 });
 
 test('an open code is reused, an expired one is replaced', async () => {
   let time = Date.parse('2026-12-30T00:00:00Z');
-  const { xendit, payments } = live({ now: () => time });
+  const { midtrans, payments } = live({ now: () => time });
   const first = await payments.createOrder(ALICE);
   assert.equal((await payments.createOrder(ALICE)).id, first.id);
   time += 16 * 60 * 1000;
   assert.notEqual((await payments.createOrder(ALICE)).id, first.id);
-  assert.equal(xendit.created(), 2);
+  assert.equal(midtrans.created(), 2);
 });
 
 test('demo unlocks do not survive the switch to real payments', async () => {
@@ -91,7 +104,38 @@ test('demo unlocks do not survive the switch to real payments', async () => {
   assert.equal(await live({ store }).payments.isPro(ALICE), false);
 });
 
-test('Xendit being down is an error, not a free unlock or a lost payment', async () => {
+test('a refund locks the file again, but not one paid for by a later order', async () => {
+  let time = Date.parse('2026-12-30T00:00:00Z');
+  const { midtrans, payments } = live({ now: () => time });
+  const first = await payments.createOrder(ALICE);
+  midtrans.pay(first.id);
+  assert.equal(await payments.settle(first.id), true);
+  midtrans.pay(first.id, { transaction_status: 'refund' });
+  await payments.settle(first.id);
+  assert.equal(await payments.isPro(ALICE), false);
+
+  time += 16 * 60 * 1000;
+  const second = await payments.createOrder(ALICE);
+  midtrans.pay(second.id);
+  assert.equal(await payments.settle(second.id), true);
+  await payments.settle(first.id); // a late notification about the refunded order
+  assert.equal(await payments.isPro(ALICE), true);
+});
+
+test('sandbox and production use their own address, key and records', async () => {
+  const { midtrans, store, payments } = live({ isProduction: false, serverKey: 'SB-Mid-server-x' });
+  const order = await payments.createOrder(ALICE);
+  assert.equal(order.mode, 'sandbox');
+  assert.equal(order.qr_image, 'https://api.midtrans.com/v2/qris/x/qr-code');
+  const { url, headers } = midtrans.calls[0];
+  assert.equal(url, 'https://api.sandbox.midtrans.com/v2/charge');
+  assert.equal(headers.Authorization, `Basic ${btoa('SB-Mid-server-x:')}`);
+  midtrans.pay(order.id);
+  assert.equal(await payments.isPro(ALICE), true);
+  assert.equal(await live({ store }).payments.isPro(ALICE), false);
+});
+
+test('Midtrans being down is an error, not a free unlock or a lost payment', async () => {
   const { payments, options } = live();
   await payments.createOrder(ALICE);
   const broken = createPayments({ ...options, request: async () => new Response('oops', { status: 500 }) });

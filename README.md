@@ -23,7 +23,7 @@
 
 ## Payments
 
-Pro is bought per imported file. The browser sends only a SHA-256 fingerprint of the file, and Netlify Functions keep who has paid in Netlify Blobs. Without `XENDIT_SECRET_KEY` payments run in demo mode. Run `npm install` once before deploying (the functions need `@netlify/blobs`), `npm test` for the tests, and `npx netlify dev` to try the payment endpoints locally.
+Pro is bought per imported file. The browser sends only a SHA-256 fingerprint of the file, and Netlify Functions keep who has paid in Netlify Blobs. Payments go through the Midtrans Core API (QRIS): set `MIDTRANS_SERVER_KEY`, and `MIDTRANS_IS_PRODUCTION=true` only together with the production key. Point the Payment Notification URL in the Midtrans dashboard to `/api/midtrans/notification`. Without a key payments run in demo mode. Run `npm install` once before deploying (the functions need `@netlify/blobs`), `npm test` for the tests, and `npx netlify dev` to try the payment endpoints locally.
 
 ## Running Locally
 

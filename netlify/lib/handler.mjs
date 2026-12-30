@@ -9,7 +9,8 @@ export function paymentHandler(run) {
     try {
       const payments = createPayments({
         store: getStore({ name: 'pro-payments', consistency: 'strong' }),
-        xenditKey: Netlify.env.get('XENDIT_SECRET_KEY')?.trim(),
+        serverKey: Netlify.env.get('MIDTRANS_SERVER_KEY')?.trim(),
+        isProduction: Netlify.env.get('MIDTRANS_IS_PRODUCTION')?.trim() === 'true',
       });
       return await run({ req, url: new URL(req.url), payments, reply });
     } catch (err) {

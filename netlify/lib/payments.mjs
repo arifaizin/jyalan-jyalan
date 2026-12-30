@@ -1,64 +1,98 @@
 export const PRICE_IDR = 10000;
 
-const XENDIT_URL = 'https://api.xendit.co/qr_codes';
 const QR_LIFETIME_MS = 15 * 60 * 1000;
 const RECHECK_MS = 24 * 60 * 60 * 1000;
+const PAID = ['settlement', 'capture'];
+const RETURNED = ['refund', 'chargeback'];
 
 /** A licence key is the SHA-256 of the imported file, so it says nothing about the trips in it. */
 export const isLicenseKey = (key) => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key);
-const isQrId = (id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id);
+const isOrderId = (id) => typeof id === 'string' && /^[\w-]{1,50}$/.test(id);
 
-function demoQrString(referenceId) {
+function demoQrString(orderId) {
   const field = (id, value) => `${id}${String(value.length).padStart(2, '0')}${value}`;
-  return `00020101021226610014ID.CO.QRIS.WWW520459995303360${field('54', String(PRICE_IDR))}5802ID5913JYALAN-JYALAN6007JAKARTA${field('62', field('05', referenceId.slice(0, 25)))}6304DEMO`;
+  return `00020101021226610014ID.CO.QRIS.WWW520459995303360${field('54', String(PRICE_IDR))}5802ID5913JYALAN-JYALAN6007JAKARTA${field('62', field('05', orderId.slice(0, 25)))}6304DEMO`;
 }
+
+/** Midtrans writes times as "2026-12-30 14:05:00" in Jakarta time. */
+const jakartaTime = (text) => Date.parse(`${String(text).replace(' ', 'T')}+07:00`);
 
 /**
  * Who has paid, kept on the server so the browser cannot claim it. `store` is a Netlify Blobs store.
- * Demo, test and live payments are kept apart: a demo unlock ends when a real Xendit key is set.
+ * Demo, sandbox and production payments are kept apart: a demo or test unlock ends when the site
+ * goes live.
  */
-export function createPayments({ store, xenditKey, request = fetch, now = Date.now }) {
-  const mode = !xenditKey ? 'demo' : xenditKey.startsWith('xnd_development_') ? 'test' : 'live';
+export function createPayments({ store, serverKey, isProduction = false, request = fetch, now = Date.now }) {
+  const mode = !serverKey ? 'demo' : isProduction ? 'live' : 'sandbox';
+  const baseUrl = `https://api.${isProduction ? '' : 'sandbox.'}midtrans.com/v2`;
   const path = (kind, id) => `${mode}/${kind}/${id}`;
   const read = (kind, id) => store.get(path(kind, id), { type: 'json' });
 
-  async function callXendit(suffix, options = {}) {
-    const res = await request(XENDIT_URL + suffix, {
-      ...options,
+  async function callMidtrans(suffix, body) {
+    const res = await request(baseUrl + suffix, {
+      method: body ? 'POST' : 'GET',
       headers: {
-        Authorization: `Basic ${btoa(`${xenditKey}:`)}`,
-        'api-version': '2022-07-31',
+        Authorization: `Basic ${btoa(`${serverKey}:`)}`,
+        Accept: 'application/json',
         'Content-Type': 'application/json',
       },
+      body: body && JSON.stringify(body),
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data?.message || `Xendit ${res.status}`);
+    // Midtrans often answers HTTP 200 and puts the real status in the body.
+    const status = Number(data?.status_code) || res.status;
+    if (status === 404) return null;
+    if (status >= 300 && status !== 407) {
+      throw new Error(`Midtrans ${status}: ${data?.status_message || data?.error || 'no message'}`);
+    }
     return data;
   }
 
-  async function hasPayment(qrId) {
+  /** Asks Midtrans about an order and stores the outcome. Returns whether it is paid. */
+  async function refresh(orderId, licenseKey) {
     if (mode === 'demo') return false;
-    const { data } = await callXendit(`/${encodeURIComponent(qrId)}/payments`);
-    // Only money received counts. A QR code also stops being active when it merely expires.
-    return (Array.isArray(data) ? data : []).some(
-      (p) => ['SUCCEEDED', 'COMPLETED'].includes(p?.status) && Number(p.amount) >= PRICE_IDR
-    );
+    const order = await callMidtrans(`/${encodeURIComponent(orderId)}/status`);
+    if (!order || order.order_id !== orderId) return false;
+    const isPaid =
+      PAID.includes(order.transaction_status) &&
+      (order.fraud_status ?? 'accept') === 'accept' &&
+      (order.currency ?? 'IDR') === 'IDR' &&
+      Number(order.gross_amount) >= PRICE_IDR;
+    if (isPaid) await grant(licenseKey, orderId);
+    if (RETURNED.includes(order.transaction_status)) {
+      const current = await read('paid', licenseKey);
+      // The file may have been paid for again with another order.
+      if (current?.orderId === orderId) await store.delete(path('paid', licenseKey));
+    }
+    return isPaid;
   }
 
-  const grant = (licenseKey, qrId) =>
-    store.setJSON(path('paid', licenseKey), { qrId, paidAt: new Date(now()).toISOString() });
+  const grant = (licenseKey, orderId) =>
+    store.setJSON(path('paid', licenseKey), { orderId, paidAt: new Date(now()).toISOString() });
 
   async function isPro(licenseKey) {
     if (await read('paid', licenseKey)) return true;
     // Somebody may have paid and closed the tab before the page noticed.
     for (const order of (await read('orders', licenseKey)) || []) {
       if (Date.parse(order.expires_at) + RECHECK_MS < now()) continue;
-      if (await hasPayment(order.id)) {
-        await grant(licenseKey, order.id);
-        return true;
-      }
+      if (await refresh(order.id, licenseKey)) return true;
     }
     return false;
+  }
+
+  async function requestQr(orderId) {
+    if (mode === 'demo') return { qr_string: demoQrString(orderId) };
+    const charge = await callMidtrans('/charge', {
+      payment_type: 'qris',
+      transaction_details: { order_id: orderId, gross_amount: PRICE_IDR },
+      item_details: [{ id: 'pro', name: 'Jyalan-Jyalan Pro', price: PRICE_IDR, quantity: 1 }],
+      qris: { acquirer: 'gopay' },
+    });
+    if (charge?.transaction_status !== 'pending') throw new Error('Midtrans did not open the QRIS order');
+    const image = charge.actions?.find((a) => a.name === 'generate-qr-code')?.url;
+    const isTrusted = image && new URL(image).protocol === 'https:' && new URL(image).hostname.endsWith('.midtrans.com');
+    if (!charge.qr_string && !isTrusted) throw new Error('Midtrans sent no QR code');
+    return { qr_string: charge.qr_string, qr_image: isTrusted ? image : undefined, expiry: jakartaTime(charge.expiry_time) };
   }
 
   return {
@@ -71,43 +105,31 @@ export function createPayments({ store, xenditKey, request = fetch, now = Date.n
       const open = orders.find((o) => Date.parse(o.expires_at) - now() > 60 * 1000);
       if (open) return open;
 
-      const referenceId = `jyalan_${now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const expiresAt = new Date(now() + QR_LIFETIME_MS).toISOString();
-      const qr =
-        mode === 'demo'
-          ? { id: `demo_qr_${crypto.randomUUID()}`, qr_string: demoQrString(referenceId) }
-          : await callXendit('', {
-              method: 'POST',
-              body: JSON.stringify({
-                reference_id: referenceId,
-                type: 'DYNAMIC',
-                currency: 'IDR',
-                amount: PRICE_IDR,
-                expires_at: expiresAt,
-                metadata: { product: 'jyalan-jyalan-pro' },
-              }),
-            });
+      const id = `jyalan-${now()}-${Math.random().toString(36).slice(2, 8)}`;
+      // Remember whose order this is, so one payment cannot be claimed for another file.
+      await store.setJSON(path('owner', id), { licenseKey });
+      const { qr_string, qr_image, expiry } = await requestQr(id);
       const order = {
-        mode: mode === 'demo' ? 'demo' : 'xendit',
-        id: qr.id,
-        qr_string: qr.qr_string,
+        mode,
+        id,
+        qr_string,
+        qr_image,
         amount: PRICE_IDR,
-        expires_at: qr.expires_at || expiresAt,
+        expires_at: new Date(expiry || now() + QR_LIFETIME_MS).toISOString(),
       };
-      // Remember whose code this is, so one payment cannot be claimed for another file.
-      await store.setJSON(path('qr', order.id), { licenseKey });
       await store.setJSON(path('orders', licenseKey), [order, ...orders].slice(0, 5));
       return order;
     },
 
-    /** Whether a QR code has been paid. Null when we never issued it. */
-    async settle(qrId, { simulate = false } = {}) {
-      const owner = isQrId(qrId) ? await read('qr', qrId) : null;
+    /** Whether an order has been paid. Null when we never issued it. */
+    async settle(orderId, { simulate = false } = {}) {
+      const owner = isOrderId(orderId) ? await read('owner', orderId) : null;
       if (!owner) return null;
-      if (await read('paid', owner.licenseKey)) return true;
-      const paid = mode === 'demo' ? simulate : await hasPayment(qrId);
-      if (paid) await grant(owner.licenseKey, qrId);
-      return paid;
+      if (mode === 'demo') {
+        if (simulate) await grant(owner.licenseKey, orderId);
+        return Boolean(await read('paid', owner.licenseKey));
+      }
+      return refresh(orderId, owner.licenseKey);
     },
   };
 }
