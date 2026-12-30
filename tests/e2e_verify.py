@@ -382,11 +382,11 @@ async def run_browser_e2e(base_url):
         await client.eval("document.querySelector('[data-modal-action=\"close\"]')?.click()")
         await asyncio.sleep(0.2)
 
-        # Select first rich sample trip ("Jakarta -> Bali Escape")
+        # Select the first sample trip
         await client.eval("""(() => {
             const sel = document.querySelector('#trip-selector');
-            const jkt = Array.from(sel.options).find(o => o.textContent.includes('Jakarta'));
-            sel.value = jkt ? jkt.value : sel.options[0].value;
+            const sample = Array.from(sel.options).find(o => o.textContent.includes('2026'));
+            sel.value = sample ? sample.value : sel.options[0].value;
             sel.dispatchEvent(new Event('change'));
         })()""")
         await asyncio.sleep(0.3)

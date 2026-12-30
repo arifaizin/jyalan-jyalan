@@ -1,332 +1,161 @@
 /**
- * Built-in rich multi-modal trips and a realistic Google Takeout Semantic Location
- * History JSON string for instant offline demo & testing.
+ * Built-in demo trips, plus a small Google Takeout JSON string for the import demo and tests.
  */
+import { VEHICLE_META } from '../parsers/vehicleClassifier.js';
+import { haversineMeters } from '../map/geoMath.js';
 
-const EARTH_RADIUS_M = 6371000;
-
-function haversineMeters(a, b) {
-  const toRad = (d) => (d * Math.PI) / 180;
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-  const dLat = lat2 - lat1;
-  const dLng = toRad(b.lng - a.lng);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return EARTH_RADIUS_M * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
-}
-
-function makeSampleLeg({
-  id,
-  title,
-  fromName,
-  toName,
-  vehicle,
-  autoDetectedVehicle,
-  confidence,
-  googleActivityType,
-  startTime,
-  endTime,
-  waypoints,
-  notes,
-}) {
-  const startMs = Date.parse(startTime);
-  const endMs = Date.parse(endTime);
-  const durationMs = Math.max(0, endMs - startMs);
-  const n = waypoints.length;
-
-  const normalizedWps = waypoints.map((wp, idx) => {
-    const t = n > 1 ? idx / (n - 1) : 0;
-    const ts = wp.timestamp || new Date(Math.round(startMs + durationMs * t)).toISOString();
+/** Each row: [vehicle, from, to, start (UTC), hours, [[lat, lng], ...]] */
+function makeSampleTrip(id, name, rows) {
+  const legs = rows.map(([vehicle, fromName, toName, start, hours, path], i) => {
+    const startMs = Date.parse(`${start}Z`);
+    const durationMs = Math.round(hours * 3600000);
+    const waypoints = path.map(([lat, lng], k) => ({
+      lat,
+      lng,
+      timestamp: new Date(Math.round(startMs + (durationMs * k) / (path.length - 1))).toISOString(),
+      label: k === 0 ? fromName : k === path.length - 1 ? toName : '',
+    }));
+    const distanceMeters = Math.round(
+      waypoints.slice(1).reduce((sum, wp, k) => sum + haversineMeters(waypoints[k], wp), 0)
+    );
     return {
-      lat: wp.lat,
-      lng: wp.lng,
-      timestamp: ts,
-      label: wp.label || (idx === 0 ? fromName : idx === n - 1 ? toName : ''),
+      id: `${id}-${i + 1}`,
+      title: `${VEHICLE_META[vehicle].label}: ${fromName} → ${toName}`,
+      fromName,
+      toName,
+      vehicle,
+      autoDetectedVehicle: vehicle,
+      confidence: 0.95,
+      startTime: waypoints[0].timestamp,
+      endTime: waypoints[waypoints.length - 1].timestamp,
+      durationMs,
+      distanceMeters,
+      avgSpeedKmh: Number((distanceMeters / 1000 / hours).toFixed(1)),
+      waypoints,
+      notes: '',
     };
   });
-
-  let distanceMeters = 0;
-  for (let i = 1; i < normalizedWps.length; i++) {
-    distanceMeters += haversineMeters(normalizedWps[i - 1], normalizedWps[i]);
-  }
-  distanceMeters = Math.round(distanceMeters);
-  const avgSpeedKmh =
-    durationMs > 0 ? Number(((distanceMeters / 1000) / (durationMs / 3600000)).toFixed(1)) : 0;
-
-  return {
-    id,
-    title,
-    fromName,
-    toName,
-    vehicle,
-    autoDetectedVehicle: autoDetectedVehicle || vehicle,
-    confidence,
-    googleActivityType,
-    startTime,
-    endTime,
-    durationMs,
-    distanceMeters,
-    avgSpeedKmh,
-    waypoints: normalizedWps,
-    notes,
-  };
-}
-
-function makeSampleTrip({ id, name, legs }) {
-  const totalDistanceMeters = legs.reduce((s, l) => s + l.distanceMeters, 0);
-  const totalDurationMs = legs.reduce((s, l) => s + l.durationMs, 0);
   return {
     id,
     name,
     startTime: legs[0].startTime,
     endTime: legs[legs.length - 1].endTime,
-    totalDistanceMeters,
-    totalDurationMs,
+    totalDistanceMeters: legs.reduce((s, l) => s + l.distanceMeters, 0),
+    totalDurationMs: legs.reduce((s, l) => s + l.durationMs, 0),
     sourceFormat: 'flighty-pwa',
     legs,
   };
 }
 
-export const SAMPLE_TRIPS = [
-  makeSampleTrip({
-    id: 'sample-jkt-dps',
-    name: 'Jakarta → Bali Escape (2025–2026)',
-    legs: [
-      makeSampleLeg({
-        id: 'jkt-bdg-2025',
-        title: 'Train: Bandung → Jakarta (Whoosh)',
-        fromName: 'Padalarang, Bandung',
-        toName: 'Halim, Jakarta',
-        vehicle: 'train',
-        autoDetectedVehicle: 'train',
-        confidence: 0.96,
-        googleActivityType: 'IN_TRAIN',
-        startTime: '2025-12-20T09:00:00.000Z',
-        endTime: '2025-12-20T09:45:00.000Z',
-        waypoints: [
-          { lat: -6.8427, lng: 107.4974, label: 'Padalarang' },
-          { lat: -6.5831, lng: 107.3728 },
-          { lat: -6.3422, lng: 107.1102 },
-          { lat: -6.2468, lng: 106.8891, label: 'Halim, Jakarta' },
-        ],
-        notes: 'Year-end 2025 high-speed rail return to Jakarta.',
-      }),
-      makeSampleLeg({
-        id: 'jkt-dps-1',
-        title: 'Car: Menteng → Soekarno-Hatta (CGK)',
-        fromName: 'Menteng, Jakarta',
-        toName: 'CGK Terminal 3',
-        vehicle: 'car',
-        autoDetectedVehicle: 'car',
-        confidence: 0.92,
-        googleActivityType: 'IN_PASSENGER_VEHICLE',
-        startTime: '2026-06-12T06:15:00.000Z',
-        endTime: '2026-06-12T07:05:00.000Z',
-        waypoints: [
-          { lat: -6.1944, lng: 106.8294, label: 'Menteng, Jakarta' },
-          { lat: -6.1754, lng: 106.7905 },
-          { lat: -6.1432, lng: 106.7311 },
-          { lat: -6.1189, lng: 106.6852 },
-          { lat: -6.1256, lng: 106.6559, label: 'CGK Terminal 3' },
-        ],
-        notes: 'Early morning airport toll road transfer.',
-      }),
-      makeSampleLeg({
-        id: 'jkt-dps-2',
-        title: 'Flight: CGK → DPS (Ngurah Rai)',
-        fromName: 'Jakarta (CGK)',
-        toName: 'Denpasar (DPS)',
-        vehicle: 'plane',
-        autoDetectedVehicle: 'plane',
-        confidence: 0.98,
-        googleActivityType: 'FLYING',
-        startTime: '2026-06-12T08:30:00.000Z',
-        endTime: '2026-06-12T10:20:00.000Z',
-        waypoints: [
-          { lat: -6.1256, lng: 106.6559, label: 'Jakarta (CGK)' },
-          { lat: -8.7482, lng: 115.1672, label: 'Denpasar (DPS)' },
-        ],
-        notes: 'GA 404 cruise across Java Sea & East Java.',
-      }),
-      makeSampleLeg({
-        id: 'jkt-dps-3',
-        title: 'Car: Ngurah Rai → Sanur Harbour',
-        fromName: 'Denpasar (DPS)',
-        toName: 'Sanur Harbour',
-        vehicle: 'car',
-        autoDetectedVehicle: 'car',
-        confidence: 0.9,
-        googleActivityType: 'IN_TAXI',
-        startTime: '2026-06-12T10:50:00.000Z',
-        endTime: '2026-06-12T11:25:00.000Z',
-        waypoints: [
-          { lat: -8.7482, lng: 115.1672, label: 'Denpasar (DPS)' },
-          { lat: -8.7245, lng: 115.2215 },
-          { lat: -8.6746, lng: 115.2634, label: 'Sanur Harbour' },
-        ],
-        notes: 'Bali Mandara toll bridge to Sanur pier.',
-      }),
-      makeSampleLeg({
-        id: 'jkt-dps-4',
-        title: 'Ferry: Sanur → Nusa Penida',
-        fromName: 'Sanur Harbour',
-        toName: 'Banjar Nyuh Pier',
-        vehicle: 'ferry',
-        autoDetectedVehicle: 'ferry',
-        confidence: 0.95,
-        googleActivityType: 'IN_FERRY',
-        startTime: '2026-06-12T11:45:00.000Z',
-        endTime: '2026-06-12T12:30:00.000Z',
-        waypoints: [
-          { lat: -8.6746, lng: 115.2634, label: 'Sanur Harbour' },
-          { lat: -8.685, lng: 115.362 },
-          { lat: -8.6845, lng: 115.4879, label: 'Banjar Nyuh Pier' },
-        ],
-        notes: 'Fast boat crossing Badung Strait.',
-      }),
-      makeSampleLeg({
-        id: 'jkt-dps-5',
-        title: 'Motorcycle: Banjar Nyuh → Kelingking',
-        fromName: 'Banjar Nyuh Pier',
-        toName: 'Kelingking Cliff',
-        vehicle: 'motorcycle',
-        autoDetectedVehicle: 'motorcycle',
-        confidence: 0.93,
-        googleActivityType: 'MOTORCYCLING',
-        startTime: '2026-06-12T13:00:00.000Z',
-        endTime: '2026-06-12T13:50:00.000Z',
-        waypoints: [
-          { lat: -8.6845, lng: 115.4879, label: 'Banjar Nyuh Pier' },
-          { lat: -8.7112, lng: 115.4754 },
-          { lat: -8.7361, lng: 115.4728 },
-          { lat: -8.7513, lng: 115.4736, label: 'Kelingking Cliff' },
-        ],
-        notes: 'Scooter ride along coastal ridge roads.',
-      }),
-      makeSampleLeg({
-        id: 'jkt-dps-6',
-        title: 'Walk: Kelingking Ridge Trail',
-        fromName: 'Kelingking Cliff',
-        toName: 'Kelingking Beach',
-        vehicle: 'walk',
-        autoDetectedVehicle: 'walk',
-        confidence: 0.95,
-        googleActivityType: 'WALKING',
-        startTime: '2026-06-12T14:00:00.000Z',
-        endTime: '2026-06-12T14:35:00.000Z',
-        waypoints: [
-          { lat: -8.7513, lng: 115.4736, label: 'Kelingking Cliff' },
-          { lat: -8.7508, lng: 115.4729 },
-          { lat: -8.7501, lng: 115.4722, label: 'Kelingking Beach' },
-        ],
-        notes: 'Steep coastal viewpoint descent.',
-      }),
-    ],
-  }),
+const BANDUNG = [-6.92, 107.61];
+const CGK = [-6.12, 106.66];
+const BANDUNG_CGK = [
+  BANDUNG, [-6.86, 107.51], [-6.8, 107.45], [-6.63, 107.42], [-6.47, 107.44], [-6.4, 107.41],
+  [-6.25, 106.99], [-6.24, 106.85], [-6.13, 106.78], CGK,
+];
+const CGK_BANDUNG = [...BANDUNG_CGK].reverse();
+const BANDUNG_SEMARANG = [
+  BANDUNG, [-6.63, 107.42], [-6.41, 107.46], [-6.46, 108.3], [-6.7, 108.55], [-6.88, 109.11],
+  [-6.89, 109.67], [-6.93, 110], [-6.96, 110.43],
+];
 
-  makeSampleTrip({
-    id: 'sample-tyo-kyo',
-    name: 'Tokyo → Kyoto Bullet Run',
-    legs: [
-      makeSampleLeg({
-        id: 'tyo-kyo-1',
-        title: 'Subway: Shibuya → Tokyo Station',
-        fromName: 'Shibuya Station',
-        toName: 'Tokyo Station',
-        vehicle: 'subway',
-        autoDetectedVehicle: 'subway',
-        confidence: 0.94,
-        googleActivityType: 'IN_SUBWAY',
-        startTime: '2026-09-18T00:10:00.000Z',
-        endTime: '2026-09-18T00:32:00.000Z',
-        waypoints: [
-          { lat: 35.658, lng: 139.7016, label: 'Shibuya Station' },
-          { lat: 35.6652, lng: 139.7125 },
-          { lat: 35.6728, lng: 139.7366 },
-          { lat: 35.6812, lng: 139.7671, label: 'Tokyo Station' },
-        ],
-        notes: 'Ginza / Marunouchi transfer to Shinkansen concourse.',
-      }),
-      makeSampleLeg({
-        id: 'tyo-kyo-2',
-        title: 'Train: Nozomi Shinkansen Tokyo → Kyoto',
-        fromName: 'Tokyo Station',
-        toName: 'Kyoto Station',
-        vehicle: 'train',
-        autoDetectedVehicle: 'train',
-        confidence: 0.96,
-        googleActivityType: 'IN_TRAIN',
-        startTime: '2026-09-18T01:00:00.000Z',
-        endTime: '2026-09-18T03:15:00.000Z',
-        waypoints: [
-          { lat: 35.6812, lng: 139.7671, label: 'Tokyo Station' },
-          { lat: 35.5075, lng: 139.6176, label: 'Shin-Yokohama' },
-          { lat: 35.158, lng: 138.685, label: 'Mt. Fuji Pass' },
-          { lat: 34.9717, lng: 138.3891, label: 'Shizuoka' },
-          { lat: 35.1709, lng: 136.8815, label: 'Nagoya' },
-          { lat: 34.9858, lng: 135.7588, label: 'Kyoto Station' },
-        ],
-        notes: 'Tokaido Shinkansen Nozomi cruising at ~285 km/h.',
-      }),
-      makeSampleLeg({
-        id: 'tyo-kyo-3',
-        title: 'Bus: Kyoto Station → Gion',
-        fromName: 'Kyoto Station',
-        toName: 'Gion Shijo',
-        vehicle: 'bus',
-        autoDetectedVehicle: 'bus',
-        confidence: 0.93,
-        googleActivityType: 'IN_BUS',
-        startTime: '2026-09-18T03:30:00.000Z',
-        endTime: '2026-09-18T03:52:00.000Z',
-        waypoints: [
-          { lat: 34.9858, lng: 135.7588, label: 'Kyoto Station' },
-          { lat: 34.9965, lng: 135.7702 },
-          { lat: 35.0037, lng: 135.7751, label: 'Gion Shijo' },
-        ],
-        notes: 'Kyoto City Bus Loop 206.',
-      }),
-      makeSampleLeg({
-        id: 'tyo-kyo-4',
-        title: 'Bicycle: Gion → Arashiyama',
-        fromName: 'Gion Shijo',
-        toName: 'Togetsukyo Bridge',
-        vehicle: 'bicycle',
-        autoDetectedVehicle: 'bicycle',
-        confidence: 0.94,
-        googleActivityType: 'ON_BICYCLE',
-        startTime: '2026-09-18T04:15:00.000Z',
-        endTime: '2026-09-18T05:05:00.000Z',
-        waypoints: [
-          { lat: 35.0037, lng: 135.7751, label: 'Gion Shijo' },
-          { lat: 35.0081, lng: 135.744 },
-          { lat: 35.0115, lng: 135.7102 },
-          { lat: 35.013, lng: 135.6777, label: 'Togetsukyo Bridge' },
-        ],
-        notes: 'Crosstown e-bike ride along Katsura riverfront.',
-      }),
-      makeSampleLeg({
-        id: 'tyo-kyo-5',
-        title: 'Walk: Arashiyama Bamboo Grove Loop',
-        fromName: 'Togetsukyo Bridge',
-        toName: 'Bamboo Grove North',
-        vehicle: 'walk',
-        autoDetectedVehicle: 'walk',
-        confidence: 0.95,
-        googleActivityType: 'WALKING',
-        startTime: '2026-09-18T05:10:00.000Z',
-        endTime: '2026-09-18T05:45:00.000Z',
-        waypoints: [
-          { lat: 35.013, lng: 135.6777, label: 'Togetsukyo Bridge' },
-          { lat: 35.0168, lng: 135.6713 },
-          { lat: 35.0186, lng: 135.6691, label: 'Bamboo Grove North' },
-        ],
-        notes: 'Afternoon stroll through Sagano bamboo grove.',
-      }),
-    ],
-  }),
+export const SAMPLE_TRIPS = [
+  // Modelled on a real year. Ends are public places, points are rounded to about 1 km and dates are shifted.
+  makeSampleTrip('sample-2026', 'Setahun Jalan-Jalan 2026', [
+    ['car', 'Bandung', 'Yogyakarta', '2026-05-14T01:00', 7, [
+      BANDUNG, [-6.88, 107.82], [-6.73, 108.02], [-6.7, 108.45], [-6.94, 109.17], [-6.92, 109.91],
+      [-7, 110.37], [-7.16, 110.42], [-7.49, 110.59], [-7.64, 110.66], [-7.8, 110.36],
+    ]],
+    ['motorcycle', 'Yogyakarta', 'Candi Prambanan', '2026-05-14T22:00', 0.7, [[-7.8, 110.36], [-7.78, 110.43], [-7.75, 110.49]]],
+    ['car', 'Candi Prambanan', 'Bandung', '2026-05-16T01:00', 7.5, [
+      [-7.75, 110.49], [-7.64, 110.66], [-7.49, 110.59], [-7.13, 110.42], [-6.98, 110.3],
+      [-6.94, 109.73], [-6.94, 109.18], [-6.88, 108.71], [-6.7, 108.1], [-6.84, 107.84], BANDUNG,
+    ]],
+    ['bus', 'Bandung', 'Bandara Soekarno-Hatta', '2026-07-08T15:00', 3.2, BANDUNG_CGK],
+    ['plane', 'Jakarta', 'Makassar', '2026-07-08T22:30', 2.3, [CGK, [-5.06, 119.55]]],
+    ['car', 'Makassar', 'Rammang-Rammang', '2026-07-09T02:00', 1.2, [[-5.06, 119.55], [-5.0, 119.57], [-4.92, 119.6]]],
+    ['ferry', 'Dermaga Rammang-Rammang', 'Kampung Berua', '2026-07-09T03:30', 0.4, [[-4.92, 119.6], [-4.917, 119.606], [-4.912, 119.613]]],
+    ['car', 'Rammang-Rammang', 'Pantai Losari', '2026-07-09T08:00', 1.6, [[-4.92, 119.6], [-5.0, 119.57], [-5.08, 119.5], [-5.14, 119.41]]],
+    ['car', 'Pantai Losari', 'Bandara Sultan Hasanuddin', '2026-07-11T09:00', 0.8, [[-5.14, 119.41], [-5.1, 119.48], [-5.06, 119.55]]],
+    ['plane', 'Makassar', 'Jakarta', '2026-07-11T11:30', 2.3, [[-5.06, 119.55], CGK]],
+    ['car', 'Bandara Soekarno-Hatta', 'Bandung', '2026-07-11T15:00', 3, CGK_BANDUNG],
+    ['car', 'Bandung', 'Bandara Soekarno-Hatta', '2026-08-15T14:00', 3, BANDUNG_CGK],
+    ['plane', 'Jakarta', 'Balikpapan', '2026-08-15T21:30', 2.2, [CGK, [-1.27, 116.89]]],
+    ['car', 'Balikpapan', 'Ibu Kota Nusantara', '2026-08-16T02:00', 2, [[-1.27, 116.89], [-1.18, 116.9], [-1, 116.99], [-0.99, 116.92], [-0.91, 116.88], [-0.97, 116.7]]],
+    ['car', 'Ibu Kota Nusantara', 'Samarinda', '2026-08-16T07:00', 2.2, [[-0.97, 116.7], [-0.91, 116.89], [-0.98, 116.92], [-0.89, 117.07], [-0.72, 117.17], [-0.5, 117.15]]],
+    ['car', 'Samarinda', 'Bontang', '2026-08-16T11:00', 3, [[-0.5, 117.15], [-0.38, 117.26], [-0.2, 117.32], [-0.04, 117.36], [0.09, 117.39], [0.13, 117.48]]],
+    ['car', 'Bontang', 'Sangatta', '2026-08-18T01:00', 1.8, [[0.13, 117.48], [0.25, 117.49], [0.46, 117.48], [0.5, 117.55]]],
+    ['car', 'Sangatta', 'Balikpapan', '2026-08-21T20:00', 7, [[0.5, 117.55], [0.25, 117.49], [0.1, 117.39], [-0.28, 117.25], [-0.46, 117.19], [-0.75, 117.16], [-1.17, 116.89], [-1.27, 116.89]]],
+    ['plane', 'Balikpapan', 'Bandung', '2026-08-22T05:00', 2, [[-1.27, 116.89], [-6.9, 107.58]]],
+    ['train', 'Bandung', 'Semarang', '2026-10-16T01:00', 6.5, BANDUNG_SEMARANG],
+    ['train', 'Semarang', 'Bandung', '2026-10-19T02:00', 6.5, [...BANDUNG_SEMARANG].reverse()],
+    ['car', 'Bandung', 'Bandara Soekarno-Hatta', '2026-11-04T01:00', 3, BANDUNG_CGK],
+    ['plane', 'Jakarta', 'Bangkok', '2026-11-04T09:00', 3.5, [CGK, [13.69, 100.75]]],
+    ['train', 'Bandara Suvarnabhumi', 'Phaya Thai', '2026-11-04T14:00', 0.5, [[13.69, 100.75], [13.73, 100.65], [13.74, 100.6], [13.757, 100.535]]],
+    ['ferry', 'Dermaga Sathorn', 'Wat Arun', '2026-11-05T03:00', 0.5, [[13.719, 100.514], [13.731, 100.512], [13.739, 100.497], [13.744, 100.489]]],
+    ['subway', 'Sanam Chai', 'Sukhumvit', '2026-11-05T11:00', 0.5, [[13.744, 100.494], [13.738, 100.517], [13.729, 100.535], [13.738, 100.561]]],
+    ['car', 'Sukhumvit', 'Bandara Suvarnabhumi', '2026-11-08T10:00', 0.8, [[13.738, 100.561], [13.73, 100.65], [13.69, 100.75]]],
+    ['plane', 'Bangkok', 'Jakarta', '2026-11-08T13:30', 3.5, [[13.69, 100.75], CGK]],
+    ['car', 'Bandara Soekarno-Hatta', 'Bandung', '2026-11-08T18:00', 3, CGK_BANDUNG],
+    ['car', 'Bandung', 'Bandara Soekarno-Hatta', '2026-11-24T14:00', 3, BANDUNG_CGK],
+    ['plane', 'Jakarta', 'Kuala Lumpur', '2026-11-24T22:00', 2, [CGK, [2.75, 101.71]]],
+    ['train', 'KLIA', 'KL Sentral', '2026-11-25T02:00', 0.6, [[2.75, 101.71], [2.92, 101.66], [3.13, 101.69]]],
+    ['train', 'Kuala Lumpur', 'Ipoh', '2026-11-27T01:00', 2.6, [[3.13, 101.69], [3.21, 101.58], [3.56, 101.63], [3.76, 101.44], [4.46, 101.05], [4.6, 101.07]]],
+    ['train', 'Ipoh', 'Butterworth', '2026-11-27T08:00', 1.8, [[4.6, 101.07], [4.75, 101.12], [4.77, 100.83], [5, 100.74], [5.02, 100.53], [5.37, 100.44], [5.39, 100.37]]],
+    ['ferry', 'Butterworth', 'George Town', '2026-11-27T10:30', 0.3, [[5.394, 100.366], [5.405, 100.354], [5.414, 100.342]]],
+    ['bus', 'George Town', 'Batu Ferringhi', '2026-11-28T09:00', 0.9, [[5.414, 100.342], [5.44, 100.31], [5.463, 100.28], [5.473, 100.247]]],
+    ['car', 'George Town', 'Bandara Penang', '2026-11-30T09:00', 0.7, [[5.414, 100.342], [5.35, 100.31], [5.3, 100.28]]],
+    ['plane', 'Penang', 'Jakarta', '2026-11-30T13:00', 2.7, [[5.3, 100.28], CGK]],
+    ['car', 'Bandara Soekarno-Hatta', 'Bandung', '2026-11-30T17:00', 3, CGK_BANDUNG],
+  ]),
+
+  makeSampleTrip('sample-jakarta-bali', 'Jakarta → Bali Jalur Darat', [
+    ['train', 'Gambir, Jakarta', 'Yogyakarta', '2026-06-06T01:00', 6.5, [[-6.177, 106.831], [-6.41, 107.46], [-6.705, 108.555], [-7.419, 109.222], [-7.63, 109.25], [-7.726, 109.907], [-7.789, 110.363]]],
+    ['motorcycle', 'Yogyakarta', 'Candi Borobudur', '2026-06-06T21:00', 1.2, [[-7.789, 110.363], [-7.7, 110.34], [-7.6, 110.28], [-7.608, 110.204]]],
+    ['motorcycle', 'Candi Borobudur', 'Pantai Parangtritis', '2026-06-07T07:30', 2, [[-7.608, 110.204], [-7.7, 110.34], [-7.83, 110.35], [-8.025, 110.329]]],
+    ['car', 'Pantai Parangtritis', 'Yogyakarta', '2026-06-07T11:30', 1, [[-8.025, 110.329], [-7.83, 110.35], [-7.789, 110.363]]],
+    ['train', 'Yogyakarta', 'Malang', '2026-06-08T01:00', 6.5, [[-7.789, 110.363], [-7.557, 110.821], [-7.619, 111.524], [-7.59, 112.1], [-7.817, 112.015], [-8.1, 112.163], [-7.977, 112.637]]],
+    ['car', 'Malang', 'Gunung Bromo', '2026-06-08T18:00', 3, [[-7.977, 112.637], [-8.005, 112.75], [-7.99, 112.88], [-7.942, 112.953]]],
+    ['walk', 'Lautan Pasir', 'Kawah Bromo', '2026-06-08T22:30', 0.8, [[-7.93, 112.96], [-7.936, 112.956], [-7.942, 112.951]]],
+    ['car', 'Gunung Bromo', 'Probolinggo', '2026-06-09T03:00', 1.5, [[-7.942, 112.953], [-7.9, 113.04], [-7.743, 113.216]]],
+    ['train', 'Probolinggo', 'Banyuwangi', '2026-06-09T07:00', 5, [[-7.743, 113.216], [-8.13, 113.22], [-8.165, 113.703], [-8.29, 113.99], [-8.305, 114.29], [-8.142, 114.397]]],
+    ['ferry', 'Ketapang', 'Gilimanuk', '2026-06-10T00:00', 0.8, [[-8.142, 114.397], [-8.15, 114.42], [-8.162, 114.436]]],
+    ['car', 'Gilimanuk', 'Pantai Lovina', '2026-06-10T01:30', 2.2, [[-8.162, 114.436], [-8.145, 114.65], [-8.19, 114.85], [-8.161, 115.026]]],
+    ['motorcycle', 'Pantai Lovina', 'Ubud', '2026-06-11T01:00', 3, [[-8.161, 115.026], [-8.265, 115.07], [-8.275, 115.167], [-8.4, 115.19], [-8.507, 115.262]]],
+    ['bicycle', 'Ubud', 'Sawah Tegallalang', '2026-06-12T00:00', 0.9, [[-8.507, 115.262], [-8.47, 115.27], [-8.432, 115.279]]],
+    ['car', 'Ubud', 'Sanur', '2026-06-13T00:00', 1, [[-8.507, 115.262], [-8.6, 115.27], [-8.676, 115.263]]],
+    ['ferry', 'Sanur', 'Nusa Penida', '2026-06-13T01:30', 0.7, [[-8.676, 115.263], [-8.69, 115.38], [-8.675, 115.487]]],
+    ['motorcycle', 'Toyapakeh', 'Kelingking Beach', '2026-06-13T03:00', 0.8, [[-8.681, 115.487], [-8.71, 115.48], [-8.75, 115.474]]],
+  ]),
+
+  makeSampleTrip('sample-tokyo-kyoto', 'Tokyo → Kyoto Lewat Alpen Jepang', [
+    ['subway', 'Shibuya', 'Asakusa', '2026-04-03T00:00', 0.6, [[35.658, 139.702], [35.671, 139.736], [35.671, 139.765], [35.698, 139.772], [35.711, 139.797]]],
+    ['ferry', 'Asakusa', 'Odaiba', '2026-04-03T04:00', 1, [[35.711, 139.797], [35.69, 139.79], [35.655, 139.77], [35.63, 139.777]]],
+    ['train', 'Shinjuku', 'Kawaguchiko', '2026-04-04T00:00', 2, [[35.69, 139.7], [35.656, 139.339], [35.613, 138.942], [35.498, 138.769]]],
+    ['bicycle', 'Kawaguchiko', 'Taman Oishi, Gunung Fuji', '2026-04-04T04:00', 0.8, [[35.498, 138.769], [35.507, 138.755], [35.523, 138.745]]],
+    ['bus', 'Kawaguchiko', 'Matsumoto', '2026-04-05T00:00', 3, [[35.498, 138.769], [35.667, 138.569], [36.04, 138.11], [36.231, 137.964]]],
+    ['bus', 'Matsumoto', 'Takayama', '2026-04-06T00:00', 2.4, [[36.231, 137.964], [36.17, 137.75], [36.2, 137.6], [36.141, 137.251]]],
+    ['bus', 'Takayama', 'Shirakawa-go', '2026-04-07T00:00', 0.9, [[36.141, 137.251], [36.17, 137.04], [36.258, 136.906]]],
+    ['bus', 'Shirakawa-go', 'Kanazawa', '2026-04-07T06:00', 1.3, [[36.258, 136.906], [36.4, 136.88], [36.55, 136.87], [36.578, 136.648]]],
+    ['train', 'Kanazawa', 'Kyoto', '2026-04-08T01:00', 2.3, [[36.578, 136.648], [36.062, 136.224], [35.645, 136.076], [35.3, 136.02], [35.01, 135.86], [34.986, 135.759]]],
+    ['bicycle', 'Kyoto', 'Arashiyama', '2026-04-08T23:00', 1, [[34.986, 135.759], [35.0, 135.72], [35.013, 135.678]]],
+    ['train', 'Arashiyama', 'Fushimi Inari', '2026-04-09T05:00', 0.7, [[35.013, 135.678], [34.986, 135.759], [34.967, 135.772]]],
+    ['walk', 'Fushimi Inari', 'Puncak Gunung Inari', '2026-04-09T06:00', 1.2, [[34.967, 135.773], [34.969, 135.779], [34.967, 135.787]]],
+  ]),
+
+  makeSampleTrip('sample-london-amsterdam', 'London → Amsterdam Lewat Alpen', [
+    ['subway', 'Westminster', "King's Cross", '2026-07-03T06:00', 0.4, [[51.501, -0.125], [51.507, -0.134], [51.52, -0.134], [51.531, -0.126]]],
+    ['train', 'London', 'Paris', '2026-07-03T08:00', 2.4, [[51.531, -0.126], [51.143, 0.876], [51.09, 1.13], [50.9, 1.81], [50.639, 3.076], [48.88, 2.355]]],
+    ['ferry', 'Menara Eiffel', 'Notre-Dame', '2026-07-03T18:00', 1, [[48.86, 2.293], [48.864, 2.313], [48.859, 2.335], [48.853, 2.349]]],
+    ['train', 'Paris', 'Interlaken', '2026-07-05T06:00', 5.2, [[48.844, 2.373], [47.323, 5.027], [47.547, 7.59], [46.949, 7.439], [46.69, 7.87]]],
+    ['train', 'Interlaken', 'Jungfraujoch', '2026-07-06T06:00', 2, [[46.69, 7.87], [46.598, 7.908], [46.585, 7.961], [46.548, 7.98]]],
+    ['car', 'Interlaken', 'Lucerne', '2026-07-07T07:00', 1.3, [[46.69, 7.87], [46.757, 8.04], [46.757, 8.137], [46.9, 8.25], [47.05, 8.31]]],
+    ['train', 'Lucerne', 'Cologne', '2026-07-08T07:00', 5.3, [[47.05, 8.31], [47.547, 7.59], [47.998, 7.842], [49.479, 8.469], [50.001, 8.259], [50.351, 7.589], [50.943, 6.959]]],
+    ['bus', 'Cologne', 'Brussels', '2026-07-09T08:00', 3, [[50.943, 6.959], [50.776, 6.084], [50.633, 5.567], [50.846, 4.352]]],
+    ['train', 'Brussels', 'Bruges', '2026-07-10T07:00', 1, [[50.846, 4.352], [51.036, 3.711], [51.197, 3.217]]],
+    ['train', 'Bruges', 'Amsterdam', '2026-07-11T08:00', 3.4, [[51.197, 3.217], [51.036, 3.711], [51.217, 4.421], [51.925, 4.469], [52.379, 4.9]]],
+    ['bicycle', 'Amsterdam', 'Kincir Zaanse Schans', '2026-07-12T08:00', 1.2, [[52.379, 4.9], [52.42, 4.87], [52.474, 4.816]]],
+  ]),
 ];
 
 /**

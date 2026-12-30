@@ -1,5 +1,5 @@
 import { VEHICLE_META } from './parsers/vehicleClassifier.js';
-import { SAMPLE_TRIPS, SAMPLE_GOOGLE_TAKEOUT_JSON } from './data/sampleTrips.js';
+import { SAMPLE_TRIPS } from './data/sampleTrips.js';
 import { parseLocationExportAsync } from './parsers/parseAsync.js';
 import { sampleLegAtProgress } from './map/geoMath.js';
 import { FlightyMapCanvas } from './map/mapCanvas.js';
@@ -705,12 +705,8 @@ async function bootstrap() {
   btnBackLanding?.addEventListener('click', exitToLanding);
   btnLandingStudio?.addEventListener('click', enterStudio);
   btnLandingOpenStudio?.addEventListener('click', enterStudio);
-  async function openSample(sampleId) {
-    let sample = SAMPLE_TRIPS.find((t) => t.id === sampleId);
-    if (!sample) {
-      const parsed = await parseLocationExportAsync(new File([SAMPLE_GOOGLE_TAKEOUT_JSON], 'sample.json'), 'sample.json');
-      sample = { ...parsed.trips[0], name: 'London → Amsterdam' };
-    }
+  function openSample(sampleId) {
+    const sample = SAMPLE_TRIPS.find((t) => t.id === sampleId);
     // Importing a file replaces the bundled samples, so add this one back next to the user's trips
     const existing = store.state.trips.find((t) => t.id === sample.id || t.name === sample.name);
     if (existing) store.selectTrip(existing.id);
