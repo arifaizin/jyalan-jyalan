@@ -272,7 +272,7 @@ export async function runParserTests() {
         assert(new Set(near.map((p) => `${p.lat},${p.lng}`)).size === 1, 'All must share one stand-in point');
         assert(metersFromHome(near[0]) > 300, 'The stand-in must not be the home itself');
         assert(points.length === 18 && trip.legs[0].waypoints[0].lat !== near[0].lat, 'Input must stay untouched');
-        assert(defaultJourneyTitle({ name: '-6.891, 107.610 → Bali', legs: [] }) === 'My Journey', 'Title must not leak coordinates');
+        assert(defaultJourneyTitle({ name: '-6.891, 107.610 → Bali', legs: [] }) === 'Jalan-Jalanku', 'Title must not leak coordinates');
       },
     },
     {

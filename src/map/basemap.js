@@ -4,6 +4,7 @@ import { FlightyMapCanvas } from './mapCanvas.js';
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/';
 const THEMES = {
   light: { style: 'positron', land: '#FFFFFF', water: '#DCDCDC', waterText: '#B4B4B4', text: '#6B6B6B' },
+  periwinkle: { style: 'positron', land: '#FBF8EE', water: '#C3CEFB', waterText: '#7F8FD0', text: '#4A5583', road: '#E9E1CB' },
   dark: { style: 'dark', land: '#0E1729', water: '#070B14', waterText: '#3B4A66', text: '#8A9BB8', road: '#24324F' },
 };
 const LOAD_TIMEOUT_MS = 10000;
@@ -185,9 +186,9 @@ function createOfflineBasemap(width, height) {
   };
 }
 
-export async function createBasemap(width, height, pixelRatio) {
+export async function createBasemap(width, height, pixelRatio, theme) {
   try {
-    return await createVectorBasemap(width, height, pixelRatio);
+    return await createVectorBasemap(width, height, pixelRatio, { theme });
   } catch (err) {
     console.warn('OpenFreeMap tidak tersedia, memakai peta offline:', err);
     return createOfflineBasemap(width, height);

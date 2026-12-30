@@ -677,7 +677,7 @@ async function bootstrap() {
       }
       storyPicker.updateProgress({ pct: 100, stage: 'Selesai! Membuka pilihan animasi...' });
       // Combine all imported segments from this file into one chronological timeline
-      // so Year Recap (e.g. 2026), Trip Highlights, Top Month, and Custom Dates always match on the map.
+      // so every period in the story picker matches on the map.
       const combinedLegs = parsed.trips
         .flatMap((t) => t.legs || [])
         .sort((a, b) => Date.parse(a.startTime || 0) - Date.parse(b.startTime || 0));

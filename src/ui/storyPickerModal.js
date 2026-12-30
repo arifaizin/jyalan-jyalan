@@ -116,7 +116,7 @@ function buildYearStories(allLegs, year) {
   // 1. Year Recap
   const recap = {
     id: `recap-${year}`,
-    title: year === 'all' ? 'All Time Recap' : `${year} Recap`,
+    title: year === 'all' ? 'Semua tahun' : `Setahun penuh ${year}`,
     subtitle: `${formatShortDate(firstMs)} – ${formatShortDate(lastMs)}`,
     distanceMeters: sumDistance(yearLegs),
     legs: yearLegs,
@@ -153,7 +153,7 @@ function buildYearStories(allLegs, year) {
   const cEnd = Date.parse(bestCluster[bestCluster.length - 1].endTime || bestCluster[bestCluster.length - 1].startTime);
   const tripHighlight = {
     id: `trip-${year}`,
-    title: 'Trip Highlights',
+    title: 'Perjalanan terjauh',
     subtitle: `${formatShortDate(cStart)} – ${formatShortDate(cEnd)}`,
     distanceMeters: bestClusterDist,
     legs: bestCluster,
@@ -188,7 +188,7 @@ function buildYearStories(allLegs, year) {
   const topMonth = topM
     ? {
         id: `month-${year}`,
-        title: 'Top Month',
+        title: 'Bulan tersibuk',
         subtitle: formatMonthYear(topM.y, topM.m),
         distanceMeters: topMDist,
         legs: topM.legs,
@@ -225,7 +225,7 @@ function buildYearStories(allLegs, year) {
   const oneDay = bestDayKey
     ? {
         id: `day-${year}`,
-        title: 'One Day',
+        title: 'Hari terjauh',
         subtitle: new Date(`${bestDayKey}T00:00:00`).toLocaleDateString('id-ID', {
           day: 'numeric',
           month: 'short',
@@ -239,8 +239,8 @@ function buildYearStories(allLegs, year) {
           endDate: bestDayKey,
           eventLegId: 'all',
         },
-        color: '#ec4899',
-        bgTint: 'rgba(236, 72, 153, 0.14)',
+        color: '#ff7f45',
+        bgTint: 'rgba(255, 127, 69, 0.14)',
       }
     : null;
 
@@ -350,7 +350,7 @@ export function createStoryPickerModal({ modalHost }) {
             <div class="story-card-meta">
               <strong>${escapeHtml(st.title)}</strong>
               <span>${escapeHtml(st.subtitle)}</span>
-              <small>${formatDistance(st.distanceMeters)} &bull; ${st.legs.length} segmen</small>
+              <small>${formatDistance(st.distanceMeters)} &bull; ${st.legs.length} perjalanan</small>
             </div>
             ${st.id === selectedStoryId ? '<span class="story-check" aria-hidden="true">✓</span>' : ''}
           </button>`
@@ -359,25 +359,19 @@ export function createStoryPickerModal({ modalHost }) {
 
       modalHost.innerHTML = `
         <div class="modal-backdrop" id="story-backdrop">
-          <div class="modal-card story-modal-card story-picker-wide" role="dialog" aria-modal="true" aria-label="Pilih Animasi Timeline">
-            <div class="story-file-pill">
-              <span class="story-file-dot"></span>
-              <div class="story-file-info">
-                <strong>${escapeHtml(fileName || 'Timeline Google Location.json')}</strong>
-                <span>${Number(stats?.totalPoints || allLegs.length).toLocaleString('id-ID')} titik &bull; ${escapeHtml(rangeLabel)}</span>
-              </div>
-              <button type="button" class="btn btn-xs btn-ghost" id="btn-story-change-file">Ganti File</button>
+          <div class="modal-card story-modal-card story-picker-wide" role="dialog" aria-modal="true" aria-label="Pilih perjalanan">
+            <div class="story-head-row">
+              <h3>Mau kenang yang mana?</h3>
               <button type="button" class="icon-btn" id="btn-story-close" aria-label="Tutup">✕</button>
             </div>
 
-            <div class="story-head-row">
-              <h3>Pilih Animasi / Video Dates</h3>
-              <button type="button" class="btn btn-xs btn-ghost" id="btn-toggle-custom-dates">
-                &#128197; Custom Dates
-              </button>
-            </div>
-
             <div class="story-year-tabs">${yearTabsHtml}</div>
+
+            <div class="story-grid">${storyCardsHtml}</div>
+
+            <button type="button" class="btn btn-xs btn-ghost" id="btn-toggle-custom-dates" aria-expanded="${showCustomDates}">
+              Pilih tanggal sendiri
+            </button>
 
             ${
               showCustomDates
@@ -388,25 +382,23 @@ export function createStoryPickerModal({ modalHost }) {
                 : ''
             }
 
-            <div class="story-grid">${storyCardsHtml}</div>
-
             <p class="story-summary-line">
-              ${activeStory ? `${activeStory.legs.length} segmen perjalanan &bull; sekitar ${formatDistance(activeStory.distanceMeters)}` : ''}
+              ${activeStory ? `${activeStory.legs.length} perjalanan, sekitar ${formatDistance(activeStory.distanceMeters)}` : ''}
             </p>
 
             <div class="story-bottom-section">
-              <span class="story-subhead">Stories in your Timeline</span>
+              <span class="story-subhead">Atau kenang yang lain</span>
               <div class="story-special-grid">
                 <button type="button" class="story-special-card story-special-dark" id="btn-story-on-this-day" ${onThisDayLegs.length ? '' : 'disabled'}>
                   <div>
-                    <strong>On This Day</strong>
-                    <span>${today.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} &bull; ${onThisDayLegs.length} segmen</span>
+                    <strong>Hari ini, dulu</strong>
+                    <span>${today.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} &bull; ${onThisDayLegs.length} perjalanan</span>
                   </div>
                   <span>&#8599;</span>
                 </button>
                 <button type="button" class="story-special-card story-special-warm" id="btn-story-life-in-motion">
                   <div>
-                    <strong>Your Life in Motion</strong>
+                    <strong>Semua tahun</strong>
                     <span>${escapeHtml(rangeLabel)} &bull; ${summary.uniqueDays.toLocaleString('id-ID')} hari</span>
                   </div>
                   <span>&#8599;</span>
@@ -416,8 +408,17 @@ export function createStoryPickerModal({ modalHost }) {
 
             <div class="story-footer">
               <button type="button" class="btn btn-primary story-open-btn" id="btn-story-open-studio">
-                Lihat Preview Video &rarr;
+                Lihat Preview &rarr;
               </button>
+            </div>
+
+            <div class="story-file-pill">
+              <span class="story-file-dot"></span>
+              <div class="story-file-info">
+                <strong>${escapeHtml(fileName || 'Timeline Google Location.json')}</strong>
+                <span>${Number(stats?.totalPoints || allLegs.length).toLocaleString('id-ID')} titik &bull; ${escapeHtml(rangeLabel)}</span>
+              </div>
+              <button type="button" class="btn btn-xs btn-ghost" id="btn-story-change-file">Ganti File</button>
             </div>
           </div>
         </div>
@@ -471,7 +472,7 @@ export function createStoryPickerModal({ modalHost }) {
         close();
         onConfirm?.(
           { year: 'all', startDate: '', endDate: '', eventLegId: onThisDayLegs[0].id },
-          'On This Day'
+          'Hari ini, dulu'
         );
       });
 
@@ -479,7 +480,7 @@ export function createStoryPickerModal({ modalHost }) {
         close();
         onConfirm?.(
           { year: 'all', startDate: '', endDate: '', eventLegId: 'all' },
-          'Your Life in Motion'
+          'Semua tahun'
         );
       });
 
@@ -488,7 +489,7 @@ export function createStoryPickerModal({ modalHost }) {
           close();
           onConfirm?.(
             { year: 'all', startDate: customStart, endDate: customEnd, eventLegId: 'all' },
-            `Custom ${customStart || '...'} – ${customEnd || '...'}`
+            `${customStart || '...'} – ${customEnd || '...'}`
           );
           return;
         }

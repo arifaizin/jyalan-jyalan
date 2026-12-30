@@ -18,13 +18,17 @@ const LOGICAL_SHORT_SIDE = 400;
 const TRAIL_BANDS = 24;
 // Frames are read back for encoding anyway, and drawing them on the GPU crashed Chrome on Intel.
 const CPU_CANVAS = { willReadFrequently: true };
-const PINK = '#E4005F';
-const DESTINATION_COLORS = [PINK, '#2563EB', '#EA580C', '#0D9488', '#7C3AED', '#CA8A04', '#16A34A', '#0891B2'];
+const ORANGE = '#F0672F';
+const DESTINATION_COLORS = [ORANGE, '#2563EB', '#0D9488', '#7C3AED', '#CA8A04', '#16A34A', '#A21C3D', '#0891B2'];
 const NAVY = '#14213D';
 const SLATE = '#3B4A66';
 const PAPER = '255, 252, 251';
-const TITLE_FONT = '"Bricolage Grotesque", system-ui, sans-serif';
 const BODY_FONT = 'Karla, system-ui, sans-serif';
+/** Map colours, lettering and frame. `ticket` puts the figures on a boarding pass instead of a fade to paper. */
+const STYLES = {
+  klasik: { map: 'light', titleFont: '"Bricolage Grotesque", system-ui, sans-serif', ticket: false },
+  tiket: { map: 'periwinkle', titleFont: '"Plus Jakarta Sans", system-ui, sans-serif', ticket: true },
+};
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
@@ -34,6 +38,7 @@ function loadFonts() {
     [
       ['Bricolage Grotesque', 'bricolage-grotesque-800.woff2', '800'],
       ['Karla', 'karla.woff2', '400 800'],
+      ['Plus Jakarta Sans', 'plus-jakarta-sans.woff2', '400 800'],
     ].map(async ([family, file, weight]) => {
       const url = new URL(`../../assets/fonts/${file}`, import.meta.url);
       document.fonts.add(await new FontFace(family, `url(${url})`, { weight }).load());
@@ -58,6 +63,7 @@ function loadIcons() {
 
 /** How the journey is drawn. Can change while the preview plays. */
 export const DEFAULT_LOOK = {
+  style: 'klasik', // or 'tiket' (Pro). Needs a new renderer, unlike the rest.
   marker: 'dot', // or 'vehicle', or 'photo' with a square `photo` image
   history: 'fade', // or 'keep'
   colors: 'single', // or 'destinations'
@@ -92,10 +98,11 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   const w = width / scale;
   const h = height / scale;
   const tall = h > w * 1.2;
+  const { map: mapTheme, titleFont, ticket } = STYLES[look.style] ?? STYLES.klasik;
   const journey = buildJourney(trip, { durationSec, width: w, height: h, overviewArea });
-  const [basemap, icons] = await Promise.all([createBasemap(w, h, scale), loadIcons(), loadFonts()]);
+  const [basemap, icons] = await Promise.all([createBasemap(w, h, scale, mapTheme), loadIcons(), loadFonts()]);
   const colorOf = (p) =>
-    look.colors === 'destinations' ? DESTINATION_COLORS[p.group % DESTINATION_COLORS.length] : PINK;
+    look.colors === 'destinations' ? DESTINATION_COLORS[p.group % DESTINATION_COLORS.length] : ORANGE;
 
   const trailCanvas = document.createElement('canvas');
   trailCanvas.width = width;
@@ -195,8 +202,20 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     };
     const pulse = (t % 1.5) / 1.5;
     ctx.globalAlpha = 0.34 * (1 - pulse) + 0.03;
-    disc(12 * size + 18 * pulse, color);
+    disc((ticket ? 5 : 12 * size) + 18 * pulse, color);
     ctx.globalAlpha = 1;
+    if (ticket) {
+      // The disc below becomes the head of a map pin that stands on the route.
+      const r = 12 * size;
+      const tipY = y;
+      y -= r * 1.75;
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.88, y + r * 0.48);
+      ctx.lineTo(x, tipY);
+      ctx.lineTo(x + r * 0.88, y + r * 0.48);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+    }
     ctx.save();
     ctx.shadowColor = 'rgba(20, 33, 61, 0.35)';
     ctx.shadowBlur = 5 * scale;
@@ -236,38 +255,82 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   }
 
   function drawVeils(ctx, overview) {
-    const grow = tall ? 90 : 25;
-    drawVeil(ctx, 0, (tall ? 124 : 100) + grow * overview);
-    drawVeil(ctx, h, h - (tall ? 84 : 66) - (grow + 20) * overview);
+    if (!ticket) drawVeil(ctx, h, h - (tall ? 190 : 150) - (tall ? 70 : 20) * overview);
   }
 
-  /** Large centred title, date range and total distance. */
-  function drawOverviewText(ctx, alpha, totalY = h - (tall ? 72 : 34)) {
+  /** Card with two half-round cuts, like a ticket. The cuts sit at `cutX` (top and bottom) or `cutY` (sides). */
+  function drawTicket(ctx, { x, y, width: cw, height: ch, cutX, cutY }) {
+    const cut = 8;
+    ctx.save();
+    ctx.shadowColor = 'rgba(22, 34, 90, 0.28)';
+    ctx.shadowBlur = 16 * scale;
+    ctx.shadowOffsetY = 5 * scale;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(x + 20, y);
+    if (cutX) ctx.arc(cutX, y, cut, Math.PI, 0, true);
+    ctx.arcTo(x + cw, y, x + cw, y + ch, 20);
+    if (cutY) ctx.arc(x + cw, cutY, cut, -Math.PI / 2, Math.PI / 2, true);
+    ctx.arcTo(x + cw, y + ch, x, y + ch, 20);
+    if (cutX) ctx.arc(cutX, y + ch, cut, 0, Math.PI, true);
+    ctx.arcTo(x, y + ch, x, y, 20);
+    if (cutY) ctx.arc(x, cutY, cut, Math.PI / 2, -Math.PI / 2, true);
+    ctx.arcTo(x, y, x + cw, y, 20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    if (!cutY) return;
+    ctx.save();
+    ctx.strokeStyle = '#D3DAF7';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(x + 18, cutY);
+    ctx.lineTo(x + cw - 18, cutY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Large centred title, date range and total distance, stacked above `totalY`. */
+  function drawOverviewText(ctx, alpha, totalY = h - (tall ? 52 : 36)) {
     ctx.globalAlpha = alpha;
+    const range = formatDateRange(journey.startMs, journey.endMs);
+    const rangeY = totalY - (tall ? 56 : 40);
+    const titleY = rangeY - 24;
+    const maxWidth = Math.min(w, LOGICAL_SHORT_SIDE) - 64;
     ctx.textAlign = 'center';
     ctx.fillStyle = NAVY;
-    fitFont(ctx, title, 800, tall ? 42 : 36, TITLE_FONT, w - 44);
-    ctx.fillText(title, w / 2, tall ? 86 : 52);
+    fitFont(ctx, title, 800, tall ? 36 : 28, titleFont, maxWidth);
+    ctx.fillText(title, w / 2, titleY);
 
-    const range = formatDateRange(journey.startMs, journey.endMs);
-    const rangeY = tall ? 122 : 80;
     ctx.font = `600 15px ${BODY_FONT}`;
     ctx.fillStyle = SLATE;
     ctx.fillText(range, w / 2, rangeY);
     const half = ctx.measureText(range).width / 2 + 10;
-    ctx.fillStyle = PINK;
+    ctx.fillStyle = ORANGE;
     ctx.fillRect(w / 2 - half - 24, rangeY - 6, 24, 2);
     ctx.fillRect(w / 2 + half, rangeY - 6, 24, 2);
 
     const total = formatKm(journey.totalMeters);
-    ctx.fillStyle = NAVY;
-    fitFont(ctx, total, 800, tall ? 54 : 44, TITLE_FONT, w - 44);
+    ctx.fillStyle = ticket ? ORANGE : NAVY;
+    fitFont(ctx, total, 800, tall ? 54 : 38, titleFont, maxWidth);
     ctx.fillText(total, w / 2, totalY);
     ctx.textAlign = 'left';
+    ctx.globalAlpha = 1;
   }
 
-  function drawCompass(ctx) {
-    const [cx, cy] = [w - 43, 56];
+  /** The video's last seconds: the same text on a card, or on paper. */
+  function drawOverview(ctx, alpha) {
+    if (ticket) {
+      const cw = Math.min(w, LOGICAL_SHORT_SIDE) - 28;
+      const ch = tall ? 158 : 118;
+      ctx.globalAlpha = alpha;
+      drawTicket(ctx, { x: (w - cw) / 2, y: h - 24 - ch, width: cw, height: ch });
+    }
+    drawOverviewText(ctx, alpha);
+  }
+
+  function drawCompass(ctx, cx, cy) {
     ctx.lineWidth = 1;
     for (let i = 0; i < 36; i += 1) {
       const angle = (i * Math.PI) / 18;
@@ -278,7 +341,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       ctx.lineTo(cx + Math.cos(angle) * 19, cy + Math.sin(angle) * 19);
       ctx.stroke();
     }
-    ctx.fillStyle = PINK;
+    ctx.fillStyle = ORANGE;
     ctx.beginPath();
     ctx.moveTo(cx, cy - 11);
     ctx.lineTo(cx + 6, cy + 8);
@@ -288,38 +351,96 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.fill();
   }
 
+  /** Distance counter, date and progress while travelling. */
   function drawJourneyText(ctx, frame, alpha) {
+    if (ticket) drawJourneyTicket(ctx, frame, alpha);
+    else drawJourneyPaper(ctx, frame, alpha);
+  }
+
+  function drawJourneyPaper(ctx, frame, alpha) {
+    const baseY = h - (tall ? 76 : 62);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = NAVY;
-    fitFont(ctx, title, 800, 27, TITLE_FONT, w - 110);
-    ctx.fillText(title, 24, 56);
-
-    ctx.fillStyle = colorOf(frame.dot);
-    ctx.fillRect(24, 75.5, 17, 3);
+    fitFont(ctx, title, 800, 27, titleFont, w - 110);
+    ctx.fillText(title, 24, baseY - 26);
     ctx.fillStyle = SLATE;
     ctx.font = `600 15px ${BODY_FONT}`;
-    const parts = [formatDate(frame.dot.ms), formatKm(frame.dot.m)].filter(Boolean);
-    ctx.fillText(parts.join('  ·  '), 49, 82);
-    drawCompass(ctx);
+    const parts = [formatKm(frame.dot.m), formatDate(frame.dot.ms)].filter(Boolean);
+    ctx.fillText(parts.join(', '), 24, baseY);
+    drawCompass(ctx, w - 43, baseY - 18);
+    drawRoad(ctx, 24, h - (tall ? 47 : 38), w - 48, frame.progress, 7);
+  }
 
-    const barY = h - (tall ? 47 : 34);
-    const barW = w - 48;
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = '#C9CBD0';
+  function drawJourneyTicket(ctx, frame, alpha) {
+    ctx.globalAlpha = alpha;
+    // Title chip
+    fitFont(ctx, title, 800, 14, titleFont, w - 90);
+    const chipW = ctx.measureText(title).width + 28;
+    ctx.fillStyle = '#16225A';
     ctx.beginPath();
-    ctx.moveTo(24, barY);
-    ctx.lineTo(24 + barW, barY);
-    ctx.stroke();
-    ctx.strokeStyle = PINK;
-    ctx.beginPath();
-    ctx.moveTo(24, barY);
-    ctx.lineTo(24 + barW * frame.progress, barY);
-    ctx.stroke();
-    ctx.fillStyle = PINK;
-    ctx.beginPath();
-    ctx.arc(24 + barW * frame.progress, barY, 4.6, 0, Math.PI * 2);
+    ctx.roundRect(16, 18, chipW, 32, 16);
     ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(title, 30, 39);
+
+    const cw = Math.min(w - 28, 372);
+    const [x, y, ch, stub] = [14, h - 122, 94, 88];
+    const cutX = x + cw - stub;
+    drawTicket(ctx, { x, y, width: cw, height: ch, cutX });
+    const g = ctx.createLinearGradient(0, y, 0, y + ch);
+    g.addColorStop(0, '#FF9A63');
+    g.addColorStop(1, '#FF7F45');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(cutX, y + 8);
+    ctx.arc(cutX, y, 8, Math.PI / 2, 0, true);
+    ctx.arcTo(x + cw, y, x + cw, y + ch, 20);
+    ctx.arcTo(x + cw, y + ch, x, y + ch, 20);
+    ctx.lineTo(cutX + 8, y + ch);
+    ctx.arc(cutX, y + ch, 8, 0, -Math.PI / 2, true);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = SLATE;
+    ctx.font = `600 12px ${BODY_FONT}`;
+    ctx.fillText('Sudah ditempuh', x + 20, y + 25);
+    ctx.fillStyle = NAVY;
+    fitFont(ctx, formatKm(frame.dot.m), 800, 32, titleFont, cw - stub - 40);
+    ctx.fillText(formatKm(frame.dot.m), x + 20, y + 57);
+    drawRoad(ctx, x + 20, y + 76, cw - stub - 40, frame.progress, 8);
+
+    const mid = cutX + stub / 2;
+    ctx.drawImage(icons[frame.marker.vehicle], mid - 15, y + 18, 30, 30);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#0E1638';
+    ctx.font = `800 13px ${BODY_FONT}`;
+    ctx.fillText(formatDate(frame.dot.ms, { day: 'numeric', month: 'short' }), mid, y + 67);
+    ctx.font = `700 11px ${BODY_FONT}`;
+    ctx.fillText(formatDate(frame.dot.ms, { year: 'numeric' }), mid, y + 81);
+    ctx.textAlign = 'left';
+  }
+
+  /** Progress as a stretch of road with a dashed centre line. */
+  function drawRoad(ctx, x, y, length, progress, thickness) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const [end, color] of [[length, '#D9DCE6'], [length * progress, ORANGE]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = thickness;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + end, y);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + length * progress, y);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawCredits(ctx) {
@@ -329,7 +450,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.fillText(basemap.attribution, w - 12, h - 10);
     ctx.textAlign = 'left';
     if (watermark) {
-      ctx.font = `800 22px ${TITLE_FONT}`;
+      ctx.font = `800 22px ${titleFont}`;
       ctx.fillStyle = 'rgba(20, 33, 61, 0.32)';
       ctx.textAlign = 'center';
       ctx.fillText('Jyalan-Jyalan • Preview', w / 2, h * 0.7);
@@ -354,7 +475,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     facts.forEach(([value, label], i) => {
       const x = 24 + ((w - 48) / 3) * (i + 0.5);
       ctx.fillStyle = NAVY;
-      fitFont(ctx, value, 800, 20, TITLE_FONT, (w - 48) / 3 - 10);
+      fitFont(ctx, value, 800, 20, titleFont, (w - 48) / 3 - 10);
       ctx.fillText(value, x, 590);
       ctx.fillStyle = SLATE;
       ctx.font = `500 10px ${BODY_FONT}`;
@@ -415,7 +536,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
 
     drawVeils(ctx, overviewAlpha);
     // The large and small titles swap halfway instead of overlapping.
-    if (overviewAlpha > 0.5) drawOverviewText(ctx, clamp01(overviewAlpha * 2 - 1));
+    if (overviewAlpha > 0.5) drawOverview(ctx, clamp01(overviewAlpha * 2 - 1));
     else drawJourneyText(ctx, frame, clamp01(1 - overviewAlpha * 2));
     ctx.globalAlpha = 1;
     drawCredits(ctx);
@@ -449,9 +570,9 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
           ctx.fill();
         }
       }
-      drawVeil(ctx, 0, 200);
-      drawVeil(ctx, h, 440);
-      drawOverviewText(ctx, 1, 556);
+      if (ticket) drawTicket(ctx, { x: 14, y: 422, width: w - 28, height: 260, cutY: 567 });
+      else drawVeil(ctx, h, 370);
+      drawOverviewText(ctx, 1, 553);
       drawPosterFacts(ctx, places);
       drawCredits(ctx);
       ctx.font = `700 9px ${BODY_FONT}`;
@@ -496,9 +617,9 @@ async function requirePro(licenseKey) {
   if (!(await hasPro(licenseKey))) throw new Error('Pembayaran untuk file ini belum ditemukan.');
 }
 
-/** Recap poster as a 9:16 canvas. Free, except for the Pro route colours. */
+/** Recap poster as a 9:16 canvas. Free, except for the Pro route colours and map style. */
 export async function createTripPoster({ trip, title, look, licenseKey, width = 2160 }) {
-  if (look.colors !== 'single') await requirePro(licenseKey);
+  if (look.colors !== 'single' || look.style !== 'klasik') await requirePro(licenseKey);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = (width * 16) / 9;
@@ -509,7 +630,7 @@ export async function createTripPoster({ trip, title, look, licenseKey, width = 
     width: canvas.width,
     height: canvas.height,
     durationSec: 60, // long enough to keep every notable destination
-    overviewArea: { top: 165, bottom: 465, side: 40 },
+    overviewArea: { top: 50, bottom: 400, side: 40 },
   });
   try {
     await renderer.drawPoster(canvas.getContext('2d', CPU_CANVAS));
@@ -726,7 +847,12 @@ export async function renderAndRecordTripVideo({
   signal,
 }) {
   const isFree =
-    watermark && quality === 'free' && fps <= 30 && look.colors === 'single' && look.marker !== 'photo';
+    watermark &&
+    quality === 'free' &&
+    fps <= 30 &&
+    look.style === 'klasik' &&
+    look.colors === 'single' &&
+    look.marker !== 'photo';
   if (!isFree) await requirePro(licenseKey);
   const [width, height] = EXPORT_ASPECT_RATIOS[aspectRatio][quality];
   const bitrate = VIDEO_BITRATE[quality] * (fps > 30 ? 1.5 : 1);

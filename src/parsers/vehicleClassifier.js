@@ -41,8 +41,8 @@ export const VEHICLE_META = Object.freeze({
   subway: {
     id: 'subway',
     label: 'Subway',
-    color: '#EC4899',
-    glowColor: 'rgba(236, 72, 153, 0.42)',
+    color: '#6366F1',
+    glowColor: 'rgba(99, 102, 241, 0.42)',
     speedRangeKmh: [18, 90],
     arcMode: 'path',
     lineDash: [6, 4],

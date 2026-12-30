@@ -285,7 +285,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
           <div class="export-studio-grid">
             <div class="export-preview-pane">
               <div class="preview-stage-head">
-                <span class="preview-badge">LIVE CINEMATIC PREVIEW</span>
+                <span class="preview-badge">Preview</span>
                 <button type="button" id="btn-toggle-preview-sound" data-video-only class="btn btn-xs btn-ghost" aria-pressed="false">🔇 Suara</button>
                 <button type="button" id="btn-toggle-preview-play" data-video-only class="btn btn-xs btn-ghost">⏸ Pause</button>
               </div>
@@ -311,7 +311,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
               </div>
 
               <div class="export-field-group" data-video-only>
-                <label class="field-label">Aspect Ratio</label>
+                <label class="field-label">Ukuran</label>
                 <div class="ratio-pill-row">
                   ${Object.values(EXPORT_ASPECT_RATIOS)
                     .map(
@@ -329,6 +329,17 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                 <span class="field-label">Judul</span>
                 <input type="text" id="export-title" class="field-input" maxlength="60" value="${escapeHtml(defaultJourneyTitle(trip))}" />
               </label>
+
+              <div class="ratio-pill-row ratio-pill-row-2" role="group" aria-label="Gaya peta">
+                <button type="button" class="ratio-pill active" data-style="klasik" aria-pressed="true">
+                  <strong>Gaya Klasik</strong>
+                  <span>Peta putih, bersih</span>
+                </button>
+                <button type="button" class="ratio-pill" data-style="tiket" aria-pressed="false">
+                  <strong>Gaya Tiket (Pro)</strong>
+                  <span>Peta biru, info di tiket</span>
+                </button>
+              </div>
 
               <div class="export-options-row">
                 <label data-video-only>
@@ -386,7 +397,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                       <strong>Export Pro</strong>
                       <span class="tier-price pro-price" id="pro-price">${formatRupiah(EXPORT_PRICE_IDR)}</span>
                     </div>
-                    <p>Tanpa watermark • 1080p/4K, 60 fps • Warna per destinasi &amp; foto penanda</p>
+                    <p>Tanpa watermark • 1080p/4K, 60 fps • Gaya Tiket, warna per destinasi &amp; foto penanda</p>
                   </div>
                 </label>
               </div>
@@ -464,11 +475,13 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     let selectedRatio = '9:16';
     let view = 'video'; // or 'poster'
+    let mapStyle = 'klasik'; // or 'tiket'
     let photo = null;
     let posterRequest = 0;
     let posterFile = null; // made with the preview: sharing must start right after the tap
     const ratioBtns = modalHost.querySelectorAll('[data-ratio]');
     const viewBtns = modalHost.querySelectorAll('[data-view]');
+    const styleBtns = modalHost.querySelectorAll('[data-style]');
     const tierRadios = modalHost.querySelectorAll('input[name="export-tier"]');
     const btnStart = modalHost.querySelector('#btn-start-export');
     const btnShare = modalHost.querySelector('#btn-share-poster');
@@ -481,7 +494,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     const photoInput = modalHost.querySelector('#marker-photo-input');
     const privateTrip = hideFrequentPlaces(trip, store.getActiveTrip());
 
-    // The poster is free, but its route colours come with Pro.
+    // The poster is free, but its route colours and the ticket style come with Pro.
     const isFree = () =>
       view === 'poster' ? !paid : modalHost.querySelector('input[name="export-tier"]:checked').value === 'free';
 
@@ -498,6 +511,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         watermark: free,
         licenseKey,
         look: {
+          style: mapStyle,
           marker: markerSelect.value,
           photo,
           history: modalHost.querySelector('#export-history').value,
@@ -598,6 +612,12 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         btn.classList.toggle('active', btn.dataset.view === view);
         btn.setAttribute('aria-pressed', String(btn.dataset.view === view));
       });
+      if (free) mapStyle = 'klasik';
+      styleBtns.forEach((btn) => {
+        btn.disabled = free && btn.dataset.style !== 'klasik';
+        btn.classList.toggle('active', btn.dataset.style === mapStyle);
+        btn.setAttribute('aria-pressed', String(btn.dataset.style === mapStyle));
+      });
       colorsSelect.disabled = free;
       modalHost.querySelector('#export-quality').disabled = free;
       modalHost.querySelector('#export-fps').disabled = free;
@@ -658,6 +678,12 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     viewBtns.forEach((btn) =>
       btn.addEventListener('click', () => {
         view = btn.dataset.view;
+        syncDialog();
+      })
+    );
+    styleBtns.forEach((btn) =>
+      btn.addEventListener('click', () => {
+        mapStyle = btn.dataset.style;
         syncDialog();
       })
     );

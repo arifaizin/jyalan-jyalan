@@ -813,9 +813,9 @@ export class FlightyMapCanvas {
         const p = this.latLngToScreen(wps[i].lat, wps[i].lng);
         if (p.x < -60 || p.x > this.width + 60 || p.y < -60 || p.y > this.height + 60) continue;
         const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 34);
-        grad.addColorStop(0, 'rgba(236, 72, 153, 0.28)');
-        grad.addColorStop(0.5, 'rgba(244, 114, 182, 0.12)');
-        grad.addColorStop(1, 'rgba(244, 114, 182, 0)');
+        grad.addColorStop(0, 'rgba(255, 127, 69, 0.28)');
+        grad.addColorStop(0.5, 'rgba(255, 154, 99, 0.12)');
+        grad.addColorStop(1, 'rgba(255, 154, 99, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 34, 0, Math.PI * 2);
@@ -848,14 +848,14 @@ export class FlightyMapCanvas {
       ctx.stroke();
     }
 
-    // Hot-pink north arrow
+    // North arrow
     ctx.beginPath();
     ctx.moveTo(cx, cy - 11);
     ctx.lineTo(cx + 6, cy + 7);
     ctx.lineTo(cx, cy + 3);
     ctx.lineTo(cx - 6, cy + 7);
     ctx.closePath();
-    ctx.fillStyle = '#E11D74';
+    ctx.fillStyle = '#F0672F';
     ctx.fill();
     ctx.restore();
   }
@@ -1092,7 +1092,7 @@ export class FlightyMapCanvas {
         ctx.restore();
       }
 
-      // Draw animated vehicle marker or clean pulsing pink dot
+      // Draw animated vehicle marker or dot
       if (
         Number.isFinite(vehiclePos.lat) &&
         Number.isFinite(vehiclePos.lng)
@@ -1102,17 +1102,17 @@ export class FlightyMapCanvas {
           const markerScale = Math.max(0.95, Math.min(1.2, 0.88 + this.zoom * 0.03));
           drawVehicleMarker(ctx, vehicleType, vp.x, vp.y, heading, {
             scale: markerScale,
-            color: this.viewOptions.theme === 'light' ? '#E11D74' : activeStyle.color,
+            color: this.viewOptions.theme === 'light' ? '#F0672F' : activeStyle.color,
             isHovered: this._hoveredVehicle,
             isPlaying: Boolean(this.playback.isPlaying),
           });
         } else {
-          // Clean TimelineVisualizer-style pulsing pink-white target ring
-          const accent = '#E11D74';
+          // Target ring
+          const accent = '#F0672F';
           ctx.save();
           ctx.beginPath();
           ctx.arc(vp.x, vp.y, 24, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(225, 29, 116, 0.16)';
+          ctx.fillStyle = 'rgba(240, 103, 47, 0.16)';
           ctx.fill();
           ctx.beginPath();
           ctx.arc(vp.x, vp.y, 13, 0, Math.PI * 2);

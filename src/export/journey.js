@@ -337,14 +337,14 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
     };
   };
 
-  // Areas of the frame that stay clear of the title and progress bar.
+  // Areas of the frame that stay clear of the text, which sits at the bottom.
   const tall = height > width * 1.2;
   const safeOverview = overviewArea || (tall
-    ? { top: height * 0.25, bottom: height * 0.77, side: 30 }
-    : { top: 108, bottom: height - 92, side: 36 });
+    ? { top: 50, bottom: height - 200, side: 30 }
+    : { top: 40, bottom: height - 145, side: 36 });
   const safeJourney = tall
-    ? { top: 140, bottom: height - 100, side: 56 }
-    : { top: 100, bottom: height - 70, side: 60 };
+    ? { top: 110, bottom: height - 150, side: 56 }
+    : { top: 95, bottom: height - 135, side: 60 };
 
   const fit = (b, safe, maxZoom) => {
     const spanX = Math.max(1e-9, b.maxX - b.minX);
@@ -501,7 +501,7 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
   };
 }
 
-/** "My 2026 Journey" for long recaps, otherwise the trip's own name. */
+/** "Jalan-Jalan 2026" for long recaps, otherwise the trip's own name. */
 export function defaultJourneyTitle(trip) {
   let first = Infinity;
   let last = -Infinity;
@@ -513,9 +513,9 @@ export function defaultJourneyTitle(trip) {
   }
   if (last - first > 60 * DAY_MS) {
     const [y0, y1] = [new Date(first).getFullYear(), new Date(last).getFullYear()];
-    return `My ${y0 === y1 ? y0 : `${y0}–${y1}`} Journey`;
+    return `Jalan-Jalan ${y0 === y1 ? y0 : `${y0}–${y1}`}`;
   }
   const name = trip?.name || trip?.title || '';
   // Unnamed trips are called after their coordinates, which may be somebody's home.
-  return name && !/-?\d+\.\d{3}/.test(name) ? name : 'My Journey';
+  return name && !/-?\d+\.\d{3}/.test(name) ? name : 'Jalan-Jalanku';
 }

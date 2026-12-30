@@ -1332,6 +1332,11 @@ select {
   color: #94a3b8;
 }
 
+.ratio-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .ratio-pill.active {
   border-color: #7c93ff;
   background: rgba(124, 147, 255, 0.14);
@@ -1782,7 +1787,7 @@ select {
   border-radius: 14px;
   background: rgba(255, 127, 69, 0.12);
   border: 1px solid rgba(255, 127, 69, 0.35);
-  margin-bottom: 16px;
+  margin-top: 16px;
 }
 
 .story-file-dot {
@@ -1862,11 +1867,15 @@ select {
   font-size: 0.8rem;
 }
 
+#btn-toggle-custom-dates {
+  margin-top: 12px;
+}
+
 .story-custom-dates {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-top: 12px;
 }
 
 .story-custom-dates label {
