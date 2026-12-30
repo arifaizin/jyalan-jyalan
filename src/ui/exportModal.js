@@ -223,7 +223,17 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     qrStatusText.textContent = 'Scan dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking. Bayar dari HP yang sama? Unduh QRIS, lalu pilih dari galeri di aplikasi pembayaran.';
 
     const paidMessage = 'Pembayaran QRIS Rp 10.000 berhasil!';
+    if (order.mode === 'sandbox' && order.qr_image) {
+      // Payment apps refuse sandbox codes. The simulator asks for the address of the QR image.
+      btnSimulate.textContent = 'Salin URL & buka simulator';
+      btnSimulate.classList.remove('hidden');
+      btnSimulate.onclick = async () => {
+        await navigator.clipboard.writeText(order.qr_image).catch(() => prompt('Salin URL ini:', order.qr_image));
+        window.open('https://simulator.sandbox.midtrans.com/v2/qris/index', '_blank', 'noopener');
+      };
+    }
     if (order.mode === 'demo') {
+      btnSimulate.textContent = 'Simulasi Bayar Berhasil (Demo)';
       btnSimulate.classList.remove('hidden');
       btnSimulate.onclick = async () => {
         try {
@@ -427,7 +437,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                   <a href="./syarat-ketentuan.html#pengembalian-dana" target="_blank" rel="noopener">kebijakan pengembalian dana</a>.
                 </p>
                 <div class="qris-btn-row">
-                  <button type="button" id="btn-qris-simulate" class="btn btn-primary hidden">Simulasi Bayar Berhasil (Demo)</button>
+                  <button type="button" id="btn-qris-simulate" class="btn btn-primary hidden"></button>
                   <button type="button" id="btn-qris-download" class="btn btn-ghost">Unduh QRIS</button>
                   <button type="button" id="btn-qris-cancel" class="btn btn-ghost">Batal</button>
                 </div>
