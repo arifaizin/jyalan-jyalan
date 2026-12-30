@@ -103,7 +103,7 @@ export async function createVectorBasemap(
   }
   if (onChange) map.on('render', () => drawing || onChange());
 
-  return {
+  const basemap = {
     attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
     canvas: map.getCanvas(),
     setCamera(camera) {
@@ -135,11 +135,29 @@ export async function createVectorBasemap(
       if (contextLost) throw new Error('GPU browser berhenti saat merender. Coba lagi dengan resolusi lebih rendah.');
       map.redraw();
     },
+    /** Name of the town at a point, read from the map data. Moves the camera. */
+    async placeName(point) {
+      basemap.setCamera({ x: point.x, y: point.y, zoom: 9 });
+      await basemap.ready();
+      const here = new maplibre.LngLat(...toLngLat(point));
+      let best = { score: Infinity, name: '' };
+      for (const { properties, geometry } of map.querySourceFeatures('openmaptiles', { sourceLayer: 'place' })) {
+        if (properties.class !== 'city' && properties.class !== 'town') continue;
+        const km = here.distanceTo(new maplibre.LngLat(...geometry.coordinates)) / 1000;
+        if (km > 40) continue;
+        // Prefer the well-known city over a closer suburb.
+        const score = km + (properties.rank ?? 15) * 2 + (properties.class === 'town' ? 10 : 0);
+        const name = properties['name:id'] || properties['name:latin'] || properties.name;
+        if (name && score < best.score) best = { score, name };
+      }
+      return best.name;
+    },
     destroy() {
       map.remove();
       host.remove();
     },
   };
+  return basemap;
 }
 
 /** Built-in coastlines, used offline or without WebGL. */
@@ -157,6 +175,9 @@ function createOfflineBasemap(width, height) {
       map.render();
     },
     async ready() {},
+    async placeName() {
+      return '';
+    },
     destroy() {
       map.destroy();
       host.remove();

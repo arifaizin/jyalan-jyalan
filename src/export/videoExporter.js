@@ -57,7 +57,7 @@ function loadIcons() {
 
 /** How the journey is drawn. Can change while the preview plays. */
 export const DEFAULT_LOOK = {
-  marker: 'dot', // or 'vehicle'
+  marker: 'dot', // or 'vehicle', or 'photo' with a square `photo` image
   history: 'fade', // or 'keep'
   colors: 'single', // or 'destinations'
 };
@@ -86,12 +86,12 @@ function fitFont(ctx, text, weight, size, family, maxWidth) {
 }
 
 /** Draws any moment of the journey onto a canvas. Shared by the preview and the export. */
-async function createJourneyRenderer({ trip, title, durationSec, watermark, width, height, look = DEFAULT_LOOK }) {
+async function createJourneyRenderer({ trip, title, durationSec, watermark, width, height, look = DEFAULT_LOOK, overviewArea }) {
   const scale = Math.min(width, height) / LOGICAL_SHORT_SIDE;
   const w = width / scale;
   const h = height / scale;
   const tall = h > w * 1.2;
-  const journey = buildJourney(trip, { durationSec, width: w, height: h });
+  const journey = buildJourney(trip, { durationSec, width: w, height: h, overviewArea });
   const [basemap, icons] = await Promise.all([createBasemap(w, h, scale), loadIcons(), loadFonts()]);
   const colorOf = (p) =>
     look.colors === 'destinations' ? DESTINATION_COLORS[p.group % DESTINATION_COLORS.length] : PINK;
@@ -184,7 +184,8 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   function drawMarker(ctx, frame, [x, y], t) {
     const color = colorOf(frame.dot);
     const icon = look.marker === 'vehicle' ? icons[frame.marker.vehicle] : null;
-    const size = icon ? 1.35 : 1;
+    const photo = look.marker === 'photo' ? look.photo : null;
+    const size = photo ? 1.65 : icon ? 1.35 : 1;
     const disc = (radius, fill) => {
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -200,6 +201,16 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.shadowBlur = 5 * scale;
     disc(12 * size, '#FFFFFF');
     ctx.restore();
+    if (photo) {
+      disc(18.2, color);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, 16.4, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(photo, x - 16.4, y - 16.4, 32.8, 32.8);
+      ctx.restore();
+      return;
+    }
     disc(9.2 * size * (icon ? 1.08 : 1), color);
     if (!icon) {
       disc(3.6, '#FFFFFF');
@@ -213,21 +224,24 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.restore();
   }
 
-  function drawVeils(ctx, overview) {
-    const veil = (from, to) => {
-      const g = ctx.createLinearGradient(0, from, 0, to);
-      g.addColorStop(0, `rgba(${PAPER}, 1)`);
-      g.addColorStop(0.62, `rgba(${PAPER}, 0.92)`);
-      g.addColorStop(1, `rgba(${PAPER}, 0)`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, Math.min(from, to), w, Math.abs(to - from));
-    };
-    const grow = tall ? 90 : 25;
-    veil(0, (tall ? 124 : 100) + grow * overview);
-    veil(h, h - (tall ? 84 : 66) - (grow + 20) * overview);
+  /** Fades the map to paper from one edge towards another. */
+  function drawVeil(ctx, from, to) {
+    const g = ctx.createLinearGradient(0, from, 0, to);
+    g.addColorStop(0, `rgba(${PAPER}, 1)`);
+    g.addColorStop(0.62, `rgba(${PAPER}, 0.92)`);
+    g.addColorStop(1, `rgba(${PAPER}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, Math.min(from, to), w, Math.abs(to - from));
   }
 
-  function drawOverviewText(ctx, alpha) {
+  function drawVeils(ctx, overview) {
+    const grow = tall ? 90 : 25;
+    drawVeil(ctx, 0, (tall ? 124 : 100) + grow * overview);
+    drawVeil(ctx, h, h - (tall ? 84 : 66) - (grow + 20) * overview);
+  }
+
+  /** Large centred title, date range and total distance. */
+  function drawOverviewText(ctx, alpha, totalY = h - (tall ? 72 : 34)) {
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
     ctx.fillStyle = NAVY;
@@ -247,7 +261,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     const total = formatKm(journey.totalMeters);
     ctx.fillStyle = NAVY;
     fitFont(ctx, total, 800, tall ? 54 : 44, TITLE_FONT, w - 44);
-    ctx.fillText(total, w / 2, h - (tall ? 72 : 34));
+    ctx.fillText(total, w / 2, totalY);
     ctx.textAlign = 'left';
   }
 
@@ -307,11 +321,83 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.fill();
   }
 
+  function drawCredits(ctx) {
+    ctx.font = `500 8px ${BODY_FONT}`;
+    ctx.fillStyle = SLATE;
+    ctx.textAlign = 'right';
+    ctx.fillText(basemap.attribution, w - 12, h - 10);
+    ctx.textAlign = 'left';
+    if (watermark) {
+      ctx.font = `800 22px ${TITLE_FONT}`;
+      ctx.fillStyle = 'rgba(20, 33, 61, 0.32)';
+      ctx.textAlign = 'center';
+      ctx.fillText('Jyalan-Jyalan • Preview', w / 2, h * 0.7);
+      ctx.textAlign = 'left';
+    }
+  }
+
+  const projection = (camera) => {
+    const world = 512 * 2 ** camera.zoom;
+    return (p) => [w / 2 + (p.x - camera.x) * world, h / 2 + (p.y - camera.y) * world];
+  };
+
+  /** Three figures in a row, then the destinations in the colour of their route. */
+  function drawPosterFacts(ctx, places) {
+    const days = Math.max(1, Math.ceil((journey.endMs - journey.startMs) / 86400000));
+    const facts = [
+      journey.newPlaces ? [String(journey.newPlaces), 'destinasi baru'] : [String(days), 'hari'],
+      [formatKm(journey.farthestMeters), 'terjauh dari titik awal'],
+      [formatKm(journey.longestMeters), 'perjalanan terpanjang'],
+    ];
+    ctx.textAlign = 'center';
+    facts.forEach(([value, label], i) => {
+      const x = 24 + ((w - 48) / 3) * (i + 0.5);
+      ctx.fillStyle = NAVY;
+      fitFont(ctx, value, 800, 20, TITLE_FONT, (w - 48) / 3 - 10);
+      ctx.fillText(value, x, 590);
+      ctx.fillStyle = SLATE;
+      ctx.font = `500 10px ${BODY_FONT}`;
+      ctx.fillText(label, x, 606);
+    });
+
+    ctx.font = `700 13px ${BODY_FONT}`;
+    ctx.textAlign = 'left';
+    const gap = 16;
+    const lines = [{ width: 0, items: [] }];
+    for (const [i, place] of places.entries()) {
+      const width = ctx.measureText(place.name).width;
+      let line = lines[lines.length - 1];
+      if (line.items.length && line.width + gap + width > w - 48) {
+        if (lines.length === 3) {
+          line.items.push({ name: `+${places.length - i}`, color: SLATE });
+          line.width += gap + ctx.measureText(`+${places.length - i}`).width;
+          break;
+        }
+        line = { width: 0, items: [] };
+        lines.push(line);
+      }
+      line.width += (line.items.length ? gap : 0) + width;
+      line.items.push(place);
+    }
+    lines.forEach((line, row) => {
+      let x = (w - line.width) / 2;
+      line.items.forEach((item, i) => {
+        if (i) {
+          ctx.fillStyle = '#C9CBD0';
+          ctx.fillText('·', x + gap / 2 - 2, 636 + row * 18);
+          x += gap;
+        }
+        ctx.fillStyle = item.color;
+        ctx.fillText(item.name, x, 636 + row * 18);
+        x += ctx.measureText(item.name).width;
+      });
+    });
+  }
+
   function draw(ctx, t) {
     const frame = journey.frameAt(t);
     const { camera, overviewAlpha } = frame;
-    const world = 512 * 2 ** camera.zoom;
-    const toScreen = (p) => [w / 2 + (p.x - camera.x) * world, h / 2 + (p.y - camera.y) * world];
+    const toScreen = projection(camera);
 
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.globalAlpha = 1;
@@ -331,23 +417,46 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     if (overviewAlpha > 0.5) drawOverviewText(ctx, clamp01(overviewAlpha * 2 - 1));
     else drawJourneyText(ctx, frame, clamp01(1 - overviewAlpha * 2));
     ctx.globalAlpha = 1;
-
-    ctx.font = `500 8px ${BODY_FONT}`;
-    ctx.fillStyle = SLATE;
-    ctx.textAlign = 'right';
-    ctx.fillText(basemap.attribution, w - 12, h - 10);
-    ctx.textAlign = 'left';
-    if (watermark) {
-      ctx.font = `800 22px ${TITLE_FONT}`;
-      ctx.fillStyle = 'rgba(20, 33, 61, 0.32)';
-      ctx.textAlign = 'center';
-      ctx.fillText('Jyalan-Jyalan • Preview', w / 2, h * 0.7);
-      ctx.textAlign = 'left';
-    }
+    drawCredits(ctx);
   }
 
   return {
     journey,
+    /** Still image of the whole journey. Laid out for 9:16. */
+    async drawPoster(ctx) {
+      const places = [];
+      for (const stay of journey.stays) {
+        const { dot } = journey.frameAt(stay.from);
+        const name = await basemap.placeName(dot);
+        const color = look.colors === 'destinations' ? colorOf(dot) : SLATE;
+        if (name && !places.some((p) => p.name === name)) places.push({ name, color });
+      }
+      const { camera } = journey.frameAt(0);
+      basemap.setCamera(camera);
+      await basemap.ready();
+
+      const toScreen = projection(camera);
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.drawImage(basemap.canvas, 0, 0, w, h);
+      drawTrack(ctx, Infinity, toScreen, 1);
+      for (const stay of journey.stays) {
+        const { dot } = journey.frameAt(stay.from);
+        for (const [radius, fill] of [[5, '#FFFFFF'], [3.4, colorOf(dot)]]) {
+          ctx.beginPath();
+          ctx.arc(...toScreen(dot), radius, 0, Math.PI * 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+      }
+      drawVeil(ctx, 0, 200);
+      drawVeil(ctx, h, 440);
+      drawOverviewText(ctx, 1, 556);
+      drawPosterFacts(ctx, places);
+      drawCredits(ctx);
+      ctx.font = `700 9px ${BODY_FONT}`;
+      ctx.fillStyle = SLATE;
+      ctx.fillText('jyalan-jyalan.netlify.app', 12, h - 10);
+    },
     setLook(next) {
       look = next;
     },
@@ -366,19 +475,48 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   };
 }
 
-/** Looping preview for the export dialog. Starts muted. */
-export function createExportPreviewPlayer({ previewCanvas, trip, title, aspectRatio = '9:16', durationSec, watermark = false, look = DEFAULT_LOOK, onError }) {
-  const [width, height] = EXPORT_ASPECT_RATIOS[aspectRatio].free;
-  previewCanvas.width = width;
-  previewCanvas.height = height;
-  const ctx = previewCanvas.getContext('2d', CPU_CANVAS);
+/** Fills a canvas with a short status text. */
+export function showCanvasMessage(canvas, [width, height], text) {
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', CPU_CANVAS);
   ctx.fillStyle = `rgb(${PAPER})`;
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = SLATE;
   ctx.font = `600 28px ${BODY_FONT}`;
   ctx.textAlign = 'center';
-  ctx.fillText('Memuat peta…', width / 2, height / 2);
+  ctx.fillText(text, width / 2, height / 2);
   ctx.textAlign = 'left';
+  return ctx;
+}
+
+/** Recap poster as a 9:16 canvas. */
+export async function createTripPoster({ trip, title, look, watermark = false, width = 2160 }) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = (width * 16) / 9;
+  const renderer = await createJourneyRenderer({
+    trip,
+    title,
+    look,
+    watermark,
+    width: canvas.width,
+    height: canvas.height,
+    durationSec: 60, // long enough to keep every notable destination
+    overviewArea: { top: 165, bottom: 465, side: 40 },
+  });
+  try {
+    await renderer.drawPoster(canvas.getContext('2d', CPU_CANVAS));
+    return canvas;
+  } finally {
+    renderer.destroy();
+  }
+}
+
+/** Looping preview for the export dialog. Starts muted. */
+export function createExportPreviewPlayer({ previewCanvas, trip, title, aspectRatio = '9:16', durationSec, watermark = false, look = DEFAULT_LOOK, onError }) {
+  const [width, height] = EXPORT_ASPECT_RATIOS[aspectRatio].free;
+  const ctx = showCanvasMessage(previewCanvas, [width, height], 'Memuat peta…');
 
   let renderer = null;
   let destroyed = false;

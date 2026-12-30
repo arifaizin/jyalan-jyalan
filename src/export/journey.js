@@ -195,14 +195,16 @@ function layOutTrack(trip, tStart, tEnd) {
   const nodes = [];
   const moves = [];
   const stays = [];
-  if (!legs.length) return { nodes, moves, stays, meters: 0 };
+  if (!legs.length) return { nodes, moves, stays, meters: 0, newPlaces: 0, farthestMeters: 0 };
 
   const span = legs[legs.length - 1].endMs - legs[0].startMs || 0;
   const minStay = clamp(span * 0.002, HOUR_MS / 3, 6 * HOUR_MS); // skips rest stops and transfers
   const stayTime = (tEnd - tStart) * STAY_SHARE;
-  const chosen = visits
-    // The final destination has no departure to measure its length by.
-    .filter((v) => v.isNew && (v.leftMs - v.arrivedMs >= minStay || v.last === legs.length - 1))
+  // The final destination has no departure to measure its length by.
+  const newPlaces = visits.filter(
+    (v) => v.isNew && (v.leftMs - v.arrivedMs >= minStay || v.last === legs.length - 1)
+  );
+  const chosen = [...newPlaces]
     .sort((a, b) => b.leftMs - b.arrivedMs - (a.leftMs - a.arrivedMs))
     .slice(0, Math.floor(stayTime / STAY_MIN_SEC))
     .sort((a, b) => a.arrival - b.arrival);
@@ -277,22 +279,27 @@ function layOutTrack(trip, tStart, tEnd) {
     group += 1;
     i = visit.last;
   }
-  return { nodes, moves, stays, meters };
+  const start = legs[0].path[0];
+  const farthestMeters = legs.reduce(
+    (max, { path }) => path.reduce((m, p) => Math.max(m, haversineMeters(start, p)), max),
+    0
+  );
+  return { nodes, moves, stays, meters, newPlaces: newPlaces.length, farthestMeters };
 }
 
 /**
  * Turns a trip into a pure, time-addressable animation: `frameAt(seconds)` returns everything the
  * renderer needs, so the preview and the exported file match at any frame rate.
- * `width` and `height` are logical pixels.
+ * `width` and `height` are logical pixels. `overviewArea` overrides where the whole route must fit.
  */
-export function buildJourney(trip, { durationSec, width, height }) {
+export function buildJourney(trip, { durationSec, width, height, overviewArea }) {
   const introHold = Math.min(1.2, durationSec * 0.06);
   const zoomSec = Math.min(1, durationSec * 0.06);
   const outroHold = Math.min(2, durationSec * 0.08);
   const tStart = introHold + zoomSec;
   const tEnd = durationSec - outroHold - zoomSec;
   const trailSec = clamp(durationSec * 0.06, 1.2, 3.2);
-  const { nodes: raw, moves, stays, meters } = layOutTrack(trip, tStart, tEnd);
+  const { nodes: raw, moves, stays, meters, newPlaces, farthestMeters } = layOutTrack(trip, tStart, tEnd);
   if (!raw.length) throw new Error('Tidak ada data perjalanan untuk di-export.');
 
   // Drop movement too small to see at this trip's scale (5 m for a stroll, 2 km for a year).
@@ -332,9 +339,9 @@ export function buildJourney(trip, { durationSec, width, height }) {
 
   // Areas of the frame that stay clear of the title and progress bar.
   const tall = height > width * 1.2;
-  const safeOverview = tall
+  const safeOverview = overviewArea || (tall
     ? { top: height * 0.25, bottom: height * 0.77, side: 30 }
-    : { top: 108, bottom: height - 92, side: 36 };
+    : { top: 108, bottom: height - 92, side: 36 });
   const safeJourney = tall
     ? { top: 140, bottom: height - 100, side: 56 }
     : { top: 100, bottom: height - 70, side: 60 };
@@ -454,6 +461,9 @@ export function buildJourney(trip, { durationSec, width, height }) {
     tEnd,
     trailSec,
     totalMeters: meters,
+    newPlaces,
+    farthestMeters,
+    longestMeters: Math.max(...moves.map((mv) => mv.meters)),
     startMs: raw[0].ms,
     endMs: raw[raw.length - 1].ms,
     nodes,

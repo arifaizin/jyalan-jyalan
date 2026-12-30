@@ -3,7 +3,9 @@ import {
   EXPORT_ASPECT_RATIOS,
   EXPORT_PRICE_IDR,
   createExportPreviewPlayer,
+  createTripPoster,
   renderAndRecordTripVideo,
+  showCanvasMessage,
 } from '../export/videoExporter.js';
 import { defaultJourneyTitle, hideFrequentPlaces } from '../export/journey.js';
 import { escapeHtml } from './playbackHud.js';
@@ -35,6 +37,19 @@ function markExportPaid(tripId, refId) {
 function isTripExportPaid(tripId) {
   const map = getPaidExports();
   return Boolean(map[tripId]?.paidAt);
+}
+
+/** Square crop for the round marker, a little above the middle where faces usually are. */
+async function loadMarkerPhoto(file) {
+  const full = await createImageBitmap(file);
+  const side = Math.min(full.width, full.height);
+  const photo = await createImageBitmap(full, (full.width - side) / 2, (full.height - side) / 3, side, side, {
+    resizeWidth: 384,
+    resizeHeight: 384,
+    resizeQuality: 'high',
+  });
+  full.close();
+  return photo;
 }
 
 function renderQrSvg(qrString) {
@@ -121,7 +136,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     }
   }
 
-  async function openQrisPaymentFlow(options) {
+  async function openQrisPaymentFlow(options, onPaid) {
     const { trip, aspectRatio } = options;
     const qrisPanel = modalHost.querySelector('#qris-payment-panel');
     const actionArea = modalHost.querySelector('#export-actions-area');
@@ -180,8 +195,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       }
       markExportPaid(trip.id, session.id);
       if (qrisPanel) qrisPanel.classList.add('hidden');
-      showToast('Pembayaran QRIS Rp 10.000 berhasil! Mulai export video...', 'success');
-      startVideoRender(options);
+      showToast('Pembayaran QRIS Rp 10.000 berhasil!', 'success');
+      onPaid();
     };
 
     if (session.mode === 'demo' && btnSimulate) {
@@ -222,7 +237,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     // Studio playback behind the dialog starves the preview and the export on long trips.
     store.setPlayback({ isPlaying: false });
 
-    const alreadyPaid = isTripExportPaid(trip.id);
+    const isPaid = () => isTripExportPaid(trip.id);
 
     modalHost.innerHTML = `
       <div class="modal-backdrop" id="export-modal-backdrop">
@@ -239,8 +254,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
             <div class="export-preview-pane">
               <div class="preview-stage-head">
                 <span class="preview-badge">LIVE CINEMATIC PREVIEW</span>
-                <button type="button" id="btn-toggle-preview-sound" class="btn btn-xs btn-ghost" aria-pressed="false">🔇 Suara</button>
-                <button type="button" id="btn-toggle-preview-play" class="btn btn-xs btn-ghost">⏸ Pause</button>
+                <button type="button" id="btn-toggle-preview-sound" data-video-only class="btn btn-xs btn-ghost" aria-pressed="false">🔇 Suara</button>
+                <button type="button" id="btn-toggle-preview-play" data-video-only class="btn btn-xs btn-ghost">⏸ Pause</button>
               </div>
               <div class="preview-canvas-wrap">
                 <canvas id="export-live-preview"></canvas>
@@ -252,7 +267,18 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
             </div>
 
             <div class="modal-body export-modal-body">
-              <div class="export-field-group">
+              <div class="ratio-pill-row ratio-pill-row-2" role="group" aria-label="Jenis hasil">
+                <button type="button" class="ratio-pill active" data-view="video" aria-pressed="true">
+                  <strong>Video</strong>
+                  <span>MP4 dengan musik</span>
+                </button>
+                <button type="button" class="ratio-pill" data-view="poster" aria-pressed="false">
+                  <strong>Poster rekap</strong>
+                  <span>PNG 9:16 • Pro</span>
+                </button>
+              </div>
+
+              <div class="export-field-group" data-video-only>
                 <label class="field-label">Aspect Ratio</label>
                 <div class="ratio-pill-row">
                   ${Object.values(EXPORT_ASPECT_RATIOS)
@@ -268,19 +294,20 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
               </div>
 
               <label class="export-field-group">
-                <span class="field-label">Judul Video</span>
+                <span class="field-label">Judul</span>
                 <input type="text" id="export-title" class="field-input" maxlength="60" value="${escapeHtml(defaultJourneyTitle(trip))}" />
               </label>
 
               <div class="export-options-row">
-                <label>
+                <label data-video-only>
                   <span>Penanda</span>
                   <select id="export-marker" class="select-control">
                     <option value="dot" selected>Titik</option>
                     <option value="vehicle">Kendaraan</option>
+                    <option value="photo">Foto sendiri (Pro)</option>
                   </select>
                 </label>
-                <label>
+                <label data-video-only>
                   <span>Rute lama</span>
                   <select id="export-history" class="select-control">
                     <option value="fade" selected>Menghilang</option>
@@ -296,12 +323,19 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                 </label>
               </div>
 
+              <div id="marker-photo-row" class="marker-photo-row hidden">
+                <canvas id="marker-photo-thumb" width="72" height="72" aria-hidden="true"></canvas>
+                <button type="button" id="btn-marker-photo" class="btn btn-xs btn-ghost">Ganti foto</button>
+                <span>Foto tidak diunggah.</span>
+                <input type="file" id="marker-photo-input" class="sr-only" accept="image/*" tabindex="-1" aria-hidden="true" />
+              </div>
+
               <label class="checkbox-row">
                 <input type="checkbox" id="export-privacy" checked />
                 <span>Samarkan rumah &amp; tempat yang sering dikunjungi (digeser sampai ±2 km)</span>
               </label>
 
-              <div class="export-tier-grid">
+              <div class="export-tier-grid" data-video-only>
                 <label class="tier-card">
                   <input type="radio" name="export-tier" value="free" />
                   <div class="tier-card-body">
@@ -309,7 +343,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                       <strong>Preview Gratis</strong>
                       <span class="tier-price">Rp 0</span>
                     </div>
-                    <p>720p • Watermark</p>
+                    <p>720p, 30 fps • Watermark</p>
                   </div>
                 </label>
 
@@ -318,14 +352,14 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                   <div class="tier-card-body">
                     <div class="tier-head">
                       <strong>Export Pro</strong>
-                      <span class="tier-price pro-price">${alreadyPaid ? 'Paid ✓' : formatRupiah(EXPORT_PRICE_IDR)}</span>
+                      <span class="tier-price pro-price">${isPaid() ? 'Paid ✓' : formatRupiah(EXPORT_PRICE_IDR)}</span>
                     </div>
-                    <p>1080p/4K • No Watermark</p>
+                    <p>Tanpa watermark • 1080p/4K, 60 fps • Warna per destinasi, foto penanda &amp; poster</p>
                   </div>
                 </label>
               </div>
 
-              <div class="export-options-row">
+              <div class="export-options-row" data-video-only>
                 <label>
                   <span>Resolusi Pro</span>
                   <select id="export-quality" class="select-control">
@@ -350,7 +384,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                 </label>
               </div>
 
-              <label class="checkbox-row">
+              <label class="checkbox-row" data-video-only>
                 <input type="checkbox" id="export-sound" checked />
                 <span>Musik &amp; efek suara</span>
               </label>
@@ -377,9 +411,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
               </div>
 
               <div id="export-actions-area" class="export-actions-area">
-                <button type="button" id="btn-start-export" class="btn-primary btn-export-cta">
-                  ${alreadyPaid ? 'Export Pro Sekarang (Sudah Dibayar)' : `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS & Export`}
-                </button>
+                <button type="button" id="btn-start-export" class="btn-primary btn-export-cta"></button>
               </div>
             </div>
           </div>
@@ -390,7 +422,11 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     modalHost.classList.remove('hidden');
 
     let selectedRatio = '9:16';
-    const ratioBtns = modalHost.querySelectorAll('.ratio-pill');
+    let view = 'video'; // or 'poster'
+    let photo = null;
+    let posterRequest = 0;
+    const ratioBtns = modalHost.querySelectorAll('[data-ratio]');
+    const viewBtns = modalHost.querySelectorAll('[data-view]');
     const tierRadios = modalHost.querySelectorAll('input[name="export-tier"]');
     const btnStart = modalHost.querySelector('#btn-start-export');
     const previewCanvas = modalHost.querySelector('#export-live-preview');
@@ -398,10 +434,16 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     const btnPreviewSound = modalHost.querySelector('#btn-toggle-preview-sound');
     const colorsSelect = modalHost.querySelector('#export-colors');
+    const markerSelect = modalHost.querySelector('#export-marker');
+    const photoInput = modalHost.querySelector('#marker-photo-input');
     const privateTrip = hideFrequentPlaces(trip, store.getActiveTrip());
 
+    // The poster only comes with Pro, whichever video package is selected.
+    const isFree = () =>
+      view === 'video' && modalHost.querySelector('input[name="export-tier"]:checked').value === 'free';
+
     function readOptions() {
-      const free = modalHost.querySelector('input[name="export-tier"]:checked')?.value === 'free';
+      const free = isFree();
       return {
         trip: modalHost.querySelector('#export-privacy').checked ? privateTrip : trip,
         title: modalHost.querySelector('#export-title').value.trim() || defaultJourneyTitle(trip),
@@ -412,7 +454,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         sound: modalHost.querySelector('#export-sound').checked,
         watermark: free,
         look: {
-          marker: modalHost.querySelector('#export-marker').value,
+          marker: markerSelect.value,
+          photo,
           history: modalHost.querySelector('#export-history').value,
           colors: free ? 'single' : colorsSelect.value,
         },
@@ -425,8 +468,49 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       previewPlayer?.setSound(enabled).catch(() => showToast('Suara preview gagal dibuat', 'error'));
     }
 
+    async function previewPoster() {
+      const request = posterRequest;
+      const { free: size } = EXPORT_ASPECT_RATIOS['9:16'];
+      showCanvasMessage(previewCanvas, size, 'Membuat poster…');
+      try {
+        const poster = await createTripPoster({ ...readOptions(), watermark: !isPaid(), width: size[0] });
+        // The dialog may have moved on or closed while the map was loading.
+        if (request === posterRequest && previewCanvas.isConnected) {
+          previewCanvas.getContext('2d').drawImage(poster, 0, 0);
+        }
+      } catch (err) {
+        if (request === posterRequest) showToast(err?.message || 'Poster gagal dibuat', 'error');
+      }
+    }
+
+    async function downloadPoster(options) {
+      const statusBox = modalHost.querySelector('#export-progress-box');
+      const actionArea = modalHost.querySelector('#export-actions-area');
+      modalHost.querySelector('#export-progress-label').textContent = 'Membuat poster resolusi tinggi…';
+      statusBox.classList.remove('hidden');
+      actionArea.classList.add('hidden');
+      try {
+        const poster = await createTripPoster(options);
+        const blob = await new Promise((resolve) => poster.toBlob(resolve, 'image/png'));
+        if (!blob) throw new Error('Poster terlalu besar untuk browser ini');
+        triggerDownload(blob, 'poster-perjalanan.png');
+        showToast('Poster berhasil diunduh', 'success');
+      } catch (err) {
+        showToast(err?.message || 'Poster gagal dibuat', 'error');
+      }
+      if (!statusBox.isConnected) return;
+      statusBox.classList.add('hidden');
+      actionArea.classList.remove('hidden');
+      syncDialog();
+    }
+
     function rebuildPreview() {
       stopPreview();
+      posterRequest += 1;
+      if (view === 'poster') {
+        previewPoster();
+        return;
+      }
       previewPlayer = createExportPreviewPlayer({
         ...readOptions(),
         previewCanvas,
@@ -436,17 +520,37 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       if (btnPreviewSound.getAttribute('aria-pressed') === 'true') setPreviewSound(true);
     }
 
-    function syncCtaLabel() {
-      const tier = modalHost.querySelector('input[name="export-tier"]:checked')?.value || 'pro';
-      colorsSelect.disabled = tier === 'free';
-      if (tier === 'free') {
-        btnStart.textContent = 'Export Preview Gratis (720p + Watermark)';
-      } else {
-        btnStart.textContent = alreadyPaid
-          ? 'Export Pro Sekarang (Sudah Dibayar)'
-          : `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS & Export`;
-      }
+    function syncDialog() {
+      const free = isFree();
+      modalHost.querySelectorAll('[data-video-only]').forEach((el) => el.classList.toggle('hidden', view === 'poster'));
+      viewBtns.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.view === view);
+        btn.setAttribute('aria-pressed', String(btn.dataset.view === view));
+      });
+      colorsSelect.disabled = free;
+      modalHost.querySelector('#export-quality').disabled = free;
+      modalHost.querySelector('#export-fps').disabled = free;
+      markerSelect.querySelector('[value="photo"]').disabled = free;
+      if (free && markerSelect.value === 'photo') markerSelect.value = 'dot';
+      syncPhotoRow();
+
+      const pay = `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS`;
+      if (free) btnStart.textContent = 'Export Preview Gratis (720p + Watermark)';
+      else if (view === 'poster') btnStart.textContent = isPaid() ? 'Unduh Poster PNG' : `${pay} & Unduh Poster`;
+      else btnStart.textContent = isPaid() ? 'Export Pro Sekarang (Sudah Dibayar)' : `${pay} & Export`;
       rebuildPreview();
+    }
+
+    function syncPhotoRow() {
+      const visible = view === 'video' && markerSelect.value === 'photo' && Boolean(photo);
+      modalHost.querySelector('#marker-photo-row').classList.toggle('hidden', !visible);
+      if (visible) modalHost.querySelector('#marker-photo-thumb').getContext('2d').drawImage(photo, 0, 0, 72, 72);
+    }
+
+    function applyLook() {
+      syncPhotoRow();
+      if (view === 'poster') rebuildPreview();
+      else previewPlayer?.setLook(readOptions().look);
     }
 
     ratioBtns.forEach((btn) => {
@@ -458,12 +562,41 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       });
     });
 
-    tierRadios.forEach((r) => r.addEventListener('change', syncCtaLabel));
+    viewBtns.forEach((btn) =>
+      btn.addEventListener('click', () => {
+        view = btn.dataset.view;
+        syncDialog();
+      })
+    );
+    tierRadios.forEach((r) => r.addEventListener('change', syncDialog));
+
+    markerSelect.addEventListener('change', () => {
+      if (markerSelect.value === 'photo' && !photo) photoInput.click();
+      else applyLook();
+    });
+    modalHost.querySelector('#btn-marker-photo').addEventListener('click', () => photoInput.click());
+    photoInput.addEventListener('cancel', () => {
+      if (!photo) markerSelect.value = 'dot';
+      applyLook();
+    });
+    photoInput.addEventListener('change', async () => {
+      const [file] = photoInput.files;
+      photoInput.value = '';
+      if (!file) return;
+      try {
+        photo = await loadMarkerPhoto(file);
+      } catch {
+        // Chrome cannot read HEIC, the iPhone's own format.
+        showToast('Foto tidak bisa dibaca. Coba format JPG atau PNG.', 'error');
+        if (!photo) markerSelect.value = 'dot';
+      }
+      applyLook();
+    });
     modalHost.querySelector('#export-duration')?.addEventListener('change', rebuildPreview);
     modalHost.querySelector('#export-title')?.addEventListener('change', rebuildPreview);
     modalHost.querySelector('#export-privacy').addEventListener('change', rebuildPreview);
-    for (const id of ['#export-marker', '#export-history', '#export-colors']) {
-      modalHost.querySelector(id).addEventListener('change', () => previewPlayer?.setLook(readOptions().look));
+    for (const id of ['#export-history', '#export-colors']) {
+      modalHost.querySelector(id).addEventListener('change', applyLook);
     }
     modalHost.querySelector('#btn-change-story').addEventListener('click', () => {
       closeModal();
@@ -497,11 +630,12 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     btnStart.addEventListener('click', () => {
       const options = readOptions();
-      if (options.watermark || alreadyPaid) startVideoRender(options);
-      else openQrisPaymentFlow(options);
+      const run = () => (view === 'poster' ? downloadPoster(options) : startVideoRender(options));
+      if (options.watermark || isPaid()) run();
+      else openQrisPaymentFlow(options, run);
     });
 
-    rebuildPreview();
+    syncDialog();
   }
 
   return { open, close: closeModal };

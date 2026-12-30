@@ -234,6 +234,9 @@ export async function runParserTests() {
         const zoomIn = journey.frameAt((stay.from + stay.to) / 2).camera.zoom;
         const zoomTravel = journey.frameAt(stay.from - 1).camera.zoom;
         assert(zoomIn > zoomTravel + 2, `Camera must move in: ${zoomTravel} to ${zoomIn}`);
+        assert(journey.newPlaces === 2, `Expected 2 new places, got ${journey.newPlaces}`);
+        assert(journey.longestMeters === 860000, 'Longest trip is the flight');
+        assert(Math.abs(journey.farthestMeters - 862000) < 30000, `Farthest from home: ${journey.farthestMeters}`);
         const oneWay = buildJourney({ legs: [legs[8]] }, { durationSec: 15, width: 400, height: 711 });
         assert(oneWay.stays.length === 1, 'A one-way trip must stay at its destination');
         const flying = journey.frameAt(journey.stays[1].from - 0.5);
