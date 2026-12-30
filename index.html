@@ -12,121 +12,323 @@
   <link rel="stylesheet" href="./styles/app.css" />
 </head>
 <body>
-  <!-- Landing Page View -->
+  <!-- Landing Page View (Redesign: Cream Hero + Deep Navy Editorial + Periwinkle + Coral Orange) -->
   <section id="landing-view" class="landing-view" aria-label="Jyalan-Jyalan Landing Page">
-    <header class="landing-nav">
-      <div class="topbar-brand">
-        <div class="brand-emblem" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
-            <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5Z" fill="currentColor"/>
-          </svg>
-        </div>
-        <div class="brand-text">
-          <span class="brand-name">Jyalan-Jyalan</span>
-          <span class="brand-tag">TIMELINE TO VIDEO</span>
-        </div>
-      </div>
-      <nav class="landing-nav-links">
-        <a href="#cara-kerja" class="landing-link">Cara Kerja</a>
-        <a href="#harga-qris" class="landing-link">Harga QRIS</a>
-        <button id="btn-landing-studio" class="btn btn-primary" type="button">Buka Studio Peta &rarr;</button>
-      </nav>
-    </header>
-
-    <div class="landing-hero">
-      <div class="landing-hero-copy">
-        <span class="landing-pill">100% Privat di Browser &bull; 10x Lebih Hemat &bull; Support QRIS</span>
-        <h1>Ubah Google Maps Timeline Jadi Video Perjalanan Sinematik</h1>
-        <p class="landing-lead">
-          Import <code>Timeline.json</code> atau <code>Records.json</code>, filter khusus tahun <strong>2026</strong> atau event tertentu, edit kendaraan otomatis, dan export video Reels/TikTok <strong>9:16</strong> bebas watermark hanya <strong>Rp 10.000</strong> via QRIS.
-        </p>
-
-        <div id="landing-dropzone" class="landing-dropzone" tabindex="0" role="button" aria-label="Pilih atau drop file Google Timeline JSON">
-          <input id="landing-file-input" type="file" accept=".json,.geojson,.gpx" class="sr-only" />
-          <div class="dropzone-icon" aria-hidden="true">&#128205;</div>
-          <div>
-            <strong>Pilih atau Drop <code>Timeline.json</code> / <code>Records.json</code> di sini</strong>
-            <span>Data diproses lokal di perangkat Anda &mdash; tidak pernah di-upload ke server</span>
-          </div>
-        </div>
-
-        <div class="landing-cta-row">
-          <button id="btn-landing-sample" class="btn btn-accent" type="button">&#9658; Coba Sample 2026 (Jakarta &rarr; Bali)</button>
-          <button id="btn-landing-open-studio" class="btn btn-ghost" type="button">Masuk ke Studio Peta</button>
-        </div>
-
-        <div class="landing-trust-row">
-          <span>&#10003; Preview 720p Gratis</span>
-          <span>&#10003; Tanpa Login / Akun</span>
-          <span>&#10003; Bayar QRIS Saat Export</span>
-        </div>
-      </div>
-
-      <div class="landing-hero-preview">
-        <div class="preview-mock-card">
-          <div class="mock-card-top">
-            <span class="mock-dot"></span>
-            <span>9:16 REELS &bull; CINEMATIC PATH</span>
-          </div>
-          <div class="mock-route-visual">
-            <svg viewBox="0 0 280 260" width="100%" height="100%" aria-hidden="true">
-              <defs>
-                <linearGradient id="arcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#38BDF8"/>
-                  <stop offset="100%" stop-color="#34D399"/>
-                </linearGradient>
-              </defs>
-              <rect width="280" height="260" rx="16" fill="#070B14"/>
-              <path d="M 30 190 Q 140 40 245 130" stroke="url(#arcGrad)" stroke-width="3.5" fill="none" stroke-dasharray="6 4"/>
-              <circle cx="30" cy="190" r="6" fill="#38BDF8"/>
-              <circle cx="245" cy="130" r="6" fill="#34D399"/>
-              <text x="26" y="214" fill="#94A3B8" font-size="11" font-family="sans-serif">CGK • Jakarta</text>
-              <text x="180" y="152" fill="#94A3B8" font-size="11" font-family="sans-serif">DPS • Bali</text>
+    <!-- Top Cream Zone -->
+    <div class="lp-cream-zone">
+      <header class="lp-nav">
+        <div class="lp-brand">
+          <div class="lp-brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5Z" fill="currentColor"/>
             </svg>
           </div>
-          <div class="mock-hud-bar">
-            <span><strong>Plane</strong> &bull; 845 km/h</span>
-            <span class="mock-price-tag">Pro Export Rp 10.000</span>
+          <span class="lp-brand-name">Jyalan-Jyalan</span>
+        </div>
+
+        <nav class="lp-nav-links" aria-label="Landing navigation">
+          <a href="#lp-services" class="lp-nav-link active">Fitur</a>
+          <a href="#lp-packages" class="lp-nav-link">Cerita</a>
+          <a href="#lp-pricing" class="lp-nav-link">Harga QRIS</a>
+          <a href="#lp-stories" class="lp-nav-link">Tips</a>
+        </nav>
+
+        <button id="btn-landing-studio" class="lp-btn-orange" type="button">Buka Studio &rarr;</button>
+      </header>
+
+      <div class="lp-hero">
+        <div class="lp-hero-copy">
+          <h1 class="lp-hero-title">
+            JYALAN<br />
+            JYALAN!
+            <span class="lp-sun" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="44" height="44" fill="none">
+                <circle cx="24" cy="24" r="10" fill="#FF9248"/>
+                <circle cx="24" cy="24" r="15" stroke="#FFD15C" stroke-width="3" stroke-dasharray="4 6"/>
+              </svg>
+            </span>
+          </h1>
+          <p class="lp-hero-sub">
+            Ubah file export <strong>Google Maps Timeline</strong> kamu jadi video perjalanan sinematik 9:16, 1:1, atau 16:9 — 100% privat di browser, 10x lebih hemat, bayar <strong>QRIS</strong> saat export!
+          </p>
+
+          <!-- Signature white pill dropzone (mirrors reference search bar) -->
+          <div id="landing-dropzone" class="lp-pill-dropzone landing-dropzone" tabindex="0" role="button" aria-label="Pilih atau drop file Google Timeline JSON">
+            <input id="landing-file-input" type="file" accept=".json,.geojson,.gpx" class="sr-only" />
+            <span class="lp-pill-text">Drop <strong>Timeline.json</strong> / <strong>Records.json</strong> di sini</span>
+            <span class="lp-pill-cta">Pilih JSON</span>
+          </div>
+
+          <div class="lp-hero-meta">
+            <span>&#10003; Preview 720p Gratis</span>
+            <span>&#10003; Tanpa Login</span>
+            <span>&#10003; Filter 2026</span>
+          </div>
+        </div>
+
+        <div class="lp-hero-art" aria-hidden="true">
+          <!-- Playful Road-Trip Car SVG Illustration -->
+          <svg viewBox="0 0 520 340" width="100%" height="100%" fill="none">
+            <!-- Clouds & sun rays -->
+            <ellipse cx="120" cy="84" rx="52" ry="20" fill="#FFFFFF" opacity="0.88"/>
+            <ellipse cx="145" cy="70" rx="34" ry="22" fill="#FFFFFF" opacity="0.88"/>
+            <ellipse cx="420" cy="68" rx="46" ry="18" fill="#FFFFFF" opacity="0.8"/>
+            <!-- Soft mountain backdrop -->
+            <path d="M290 250 L390 110 L495 250 Z" fill="#C7D2FE" opacity="0.65"/>
+            <path d="M360 250 L450 96 L525 250 Z" fill="#A5B4FC" opacity="0.72"/>
+            <!-- Luggage & surfboard on roof -->
+            <rect x="200" y="96" width="54" height="36" rx="8" fill="#FF8A50"/>
+            <rect x="210" y="90" width="34" height="8" rx="4" fill="#E06D36"/>
+            <rect x="260" y="88" width="44" height="44" rx="8" fill="#FFD15C"/>
+            <path d="M286 72 C318 46, 368 48, 386 76 C358 92, 316 96, 286 72 Z" fill="#34D399"/>
+            <path d="M296 74 Q338 56 376 74" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <!-- Location pin balloon -->
+            <circle cx="152" cy="112" r="24" fill="#FF6B9D"/>
+            <circle cx="152" cy="112" r="9" fill="#FFFFFF"/>
+            <path d="M152 136 L142 156 L162 156 Z" fill="#FF6B9D" transform="rotate(180 152 146)"/>
+            <!-- Dashed route ribbon -->
+            <path d="M55 245 Q175 160 320 205 T470 155" stroke="#6C84F5" stroke-width="4" stroke-dasharray="10 8" stroke-linecap="round" opacity="0.6"/>
+            <!-- Playful Blue Camper SUV -->
+            <g transform="translate(150, 118)">
+              <!-- Shadow -->
+              <ellipse cx="145" cy="166" rx="126" ry="18" fill="#1E1B4B" opacity="0.28"/>
+              <!-- Car Body -->
+              <rect x="30" y="64" width="230" height="88" rx="28" fill="#4E65E3"/>
+              <path d="M58 66 L96 14 Q106 2 126 2 L208 2 Q226 2 238 22 L254 66 Z" fill="#647CF5"/>
+              <!-- Windows -->
+              <path d="M74 62 L104 20 L152 20 L152 62 Z" fill="#E0E7FF"/>
+              <path d="M164 62 L164 20 L212 20 Q222 20 228 34 L236 62 Z" fill="#E0E7FF"/>
+              <!-- Cute driver silhouette -->
+              <circle cx="122" cy="44" r="11" fill="#FDBA74"/>
+              <circle cx="126" cy="42" r="1.8" fill="#1E293B"/>
+              <!-- Side stripe & door -->
+              <rect x="36" y="102" width="218" height="10" rx="5" fill="#FFD15C"/>
+              <!-- Headlight -->
+              <rect x="242" y="88" width="18" height="18" rx="7" fill="#FEF08A"/>
+              <rect x="30" y="90" width="12" height="18" rx="5" fill="#FF6B6B"/>
+              <!-- Wheels -->
+              <circle cx="88" cy="152" r="30" fill="#1E293B"/>
+              <circle cx="88" cy="152" r="15" fill="#CBD5E1"/>
+              <circle cx="88" cy="152" r="6" fill="#4E65E3"/>
+              <circle cx="204" cy="152" r="30" fill="#1E293B"/>
+              <circle cx="204" cy="152" r="15" fill="#CBD5E1"/>
+              <circle cx="204" cy="152" r="6" fill="#4E65E3"/>
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Sweeping curved road wave transition into deep navy -->
+      <div class="lp-wave-divider" aria-hidden="true">
+        <svg viewBox="0 0 1440 120" preserveAspectRatio="none" width="100%" height="100%">
+          <path d="M0,74 C360,18 920,12 1440,86 L1440,120 L0,120 Z" fill="#6C84F5" opacity="0.55"/>
+          <path d="M0,92 C390,34 940,34 1440,100 L1440,120 L0,120 Z" fill="#131B3A"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Deep Navy Section 01: Fitur Utama -->
+    <div id="lp-services" class="lp-navy-zone">
+      <div class="lp-container lp-services-layout">
+        <div class="lp-services-cards">
+          <article class="lp-service-card featured">
+            <div class="lp-service-icon">
+              <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+                <rect x="4" y="8" width="28" height="22" rx="6" fill="#FFFFFF"/>
+                <circle cx="18" cy="18" r="6" fill="#FF8A50"/>
+                <circle cx="18" cy="18" r="2.5" fill="#FFFFFF"/>
+              </svg>
+            </div>
+            <h3>Auto Kendaraan</h3>
+            <p>Deteksi pesawat, kereta, mobil, motor, kapal, &amp; jalan kaki otomatis dari data Google.</p>
+          </article>
+
+          <article class="lp-service-card">
+            <div class="lp-service-icon">
+              <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+                <rect x="5" y="10" width="26" height="16" rx="5" stroke="#A5B4FC" stroke-width="2.5"/>
+                <path d="M12 18 L16 22 L24 14" stroke="#FFD15C" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h3>Filter Tahun 2026</h3>
+            <p>Pilih recap setahun penuh, Trip Highlights, Top Month, One Day, atau tanggal custom.</p>
+          </article>
+
+          <article class="lp-service-card">
+            <div class="lp-service-icon">
+              <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+                <circle cx="18" cy="18" r="11" stroke="#A5B4FC" stroke-width="2.5"/>
+                <path d="M15 13 L24 18 L15 23 Z" fill="#FF8A50"/>
+              </svg>
+            </div>
+            <h3>Export Video 9:16</h3>
+            <p>Render cepat 1080p / 4K langsung di browser dengan Live Preview &amp; layer Heatmap.</p>
+          </article>
+        </div>
+
+        <div class="lp-services-copy">
+          <span class="lp-section-num">01</span>
+          <h2>FITUR UTAMA</h2>
+          <p>Semua proses dilakukan lokal di perangkatmu lewat Web Worker sehingga file JSON besar tetap ringan dan privasi lokasi 100% terjaga.</p>
+          <button id="btn-landing-sample" class="lp-btn-orange" type="button">&#9658; Coba Sample 2026</button>
+        </div>
+      </div>
+
+      <!-- Section 02: Story Packages -->
+      <div id="lp-packages" class="lp-container lp-packages-layout">
+        <div class="lp-packages-copy">
+          <span class="lp-section-num">02</span>
+          <h2>PILIHAN CERITA</h2>
+          <p>Dari liburan pulau tropis sampai perjalanan setahun penuh. Satu klik untuk melihat animasi rute dengan kamera sinematik.</p>
+          <button id="btn-landing-open-studio" class="lp-btn-orange" type="button">Masuk ke Studio</button>
+        </div>
+
+        <div class="lp-packages-grid">
+          <article class="lp-pkg-card">
+            <div class="lp-pkg-art">
+              <svg viewBox="0 0 320 200" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+                <rect width="320" height="200" fill="#DDE6FF"/>
+                <circle cx="248" cy="52" r="24" fill="#FFD15C"/>
+                <path d="M0 135 Q80 80 175 130 T320 118 L320 200 L0 200 Z" fill="#6C84F5" opacity="0.55"/>
+                <path d="M0 150 Q120 120 220 156 T320 144 L320 200 L0 200 Z" fill="#3B82F6"/>
+                <path d="M90 148 Q160 126 218 148 L206 164 Q152 170 100 164 Z" fill="#FF8A50"/>
+                <path d="M120 118 Q168 90 198 118" stroke="#FFFFFF" stroke-width="4" fill="none"/>
+                <rect x="24" y="16" width="58" height="24" rx="12" fill="#FFFFFF" opacity="0.92"/>
+                <text x="36" y="32" font-size="11" font-weight="700" fill="#131B3A" font-family="sans-serif">&#9733; 4.9</text>
+              </svg>
+            </div>
+            <div class="lp-pkg-body">
+              <div>
+                <strong>Jakarta &rarr; Bali</strong>
+                <span>Multi-Modal • 2026</span>
+              </div>
+              <span class="lp-pkg-tag">9:16</span>
+            </div>
+          </article>
+
+          <article class="lp-pkg-card">
+            <div class="lp-pkg-art">
+              <svg viewBox="0 0 320 200" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+                <rect width="320" height="200" fill="#FFE8DC"/>
+                <path d="M0 152 L90 95 L180 148 L255 88 L320 142 L320 200 L0 200 Z" fill="#E06D36" opacity="0.8"/>
+                <!-- Hot air balloons -->
+                <ellipse cx="105" cy="72" rx="28" ry="34" fill="#6C84F5"/>
+                <rect x="98" y="108" width="14" height="10" rx="2" fill="#1E293B"/>
+                <ellipse cx="210" cy="60" rx="20" ry="25" fill="#FF6B9D"/>
+                <rect x="205" y="87" width="10" height="7" rx="2" fill="#1E293B"/>
+                <ellipse cx="268" cy="84" rx="14" ry="18" fill="#FFD15C"/>
+                <rect x="24" y="16" width="58" height="24" rx="12" fill="#FFFFFF" opacity="0.92"/>
+                <text x="36" y="32" font-size="11" font-weight="700" fill="#131B3A" font-family="sans-serif">&#9733; 5.0</text>
+              </svg>
+            </div>
+            <div class="lp-pkg-body">
+              <div>
+                <strong>Tokyo &rarr; Kyoto</strong>
+                <span>Shinkansen • Bus • Sepeda</span>
+              </div>
+              <span class="lp-pkg-tag">4K</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cream Band Section 03: Periwinkle Banner + Ticket Pricing Card -->
+    <div id="lp-pricing" class="lp-cream-mid">
+      <div class="lp-container">
+        <div class="lp-periwinkle-banner">
+          <div class="lp-banner-head">
+            <span class="lp-section-num light">03</span>
+            <h2>HEMAT 10X LEBIH MURAH<br />BAYAR QRIS SAAT EXPORT</h2>
+          </div>
+          <div class="lp-banner-badges">
+            <span class="lp-mini-badge">GoPay / OVO / DANA</span>
+            <span class="lp-mini-badge accent">ShopeePay &amp; M-Banking</span>
+          </div>
+        </div>
+
+        <div class="lp-ticket-card">
+          <div class="lp-ticket-art" aria-hidden="true">
+            <svg viewBox="0 0 260 180" width="100%" height="100%" fill="none">
+              <circle cx="130" cy="96" r="72" fill="#EEF2FF"/>
+              <path d="M40 128 Q128 38 220 96" stroke="#FF8A50" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round"/>
+              <circle cx="40" cy="128" r="8" fill="#6C84F5"/>
+              <circle cx="220" cy="96" r="8" fill="#FF8A50"/>
+              <rect x="82" y="72" width="96" height="54" rx="14" fill="#4E65E3"/>
+              <rect x="94" y="60" width="72" height="24" rx="8" fill="#FFD15C"/>
+              <circle cx="106" cy="126" r="14" fill="#1E293B"/>
+              <circle cx="154" cy="126" r="14" fill="#1E293B"/>
+              <circle cx="106" cy="126" r="6" fill="#FFFFFF"/>
+              <circle cx="154" cy="126" r="6" fill="#FFFFFF"/>
+            </svg>
+          </div>
+
+          <div class="lp-ticket-body">
+            <span class="lp-ticket-eyebrow">Export Pro • Sekali Bayar</span>
+            <div class="lp-ticket-price">Rp 10.000 <span>/ export</span></div>
+            <ul class="lp-ticket-list">
+              <li>&#10003; Tanpa watermark (bersih siap posting)</li>
+              <li>&#10003; Resolusi 1080p Full HD &amp; 4K 60 FPS</li>
+              <li>&#10003; Semua rasio: 9:16, 1:1 &amp; 16:9</li>
+              <li>&#10003; Recap Card + Heatmap &amp; Light/Dark Map</li>
+            </ul>
+            <a href="#landing-dropzone" class="lp-ticket-link">Upload Timeline &amp; Coba Gratis &rarr;</a>
+          </div>
+
+          <div class="lp-ticket-stub">
+            <span>QRIS</span>
+            <strong>JYALAN</strong>
           </div>
         </div>
       </div>
     </div>
 
-    <div id="cara-kerja" class="landing-section">
-      <h2>Cara Kerja</h2>
-      <div class="landing-steps-grid">
-        <article class="landing-card">
-          <span class="step-num">1</span>
-          <h3>Upload Google Timeline</h3>
-          <p>Dukung <code>Timeline.json</code> (On-Device), Semantic Location History, Takeout <code>Records.json</code>, GPX, &amp; GeoJSON.</p>
-        </article>
-        <article class="landing-card">
-          <span class="step-num">2</span>
-          <h3>Filter Tahun 2026 &amp; Edit Rute</h3>
-          <p>Pilih perjalanan setahun penuh (mis. <strong>2026 saja</strong>) atau isolasi event tertentu, lalu edit jenis kendaraan &amp; waypoint.</p>
-        </article>
-        <article class="landing-card">
-          <span class="step-num">3</span>
-          <h3>Preview Live &amp; Bayar QRIS</h3>
-          <p>Tonton animasi kamera dinamis secara langsung, lalu export video <strong>9:16 / 1:1 / 16:9</strong> bebas watermark via QRIS.</p>
-        </article>
-      </div>
-    </div>
+    <!-- Deep Navy Section 04: Stories + Final CTA + Footer -->
+    <div id="lp-stories" class="lp-navy-bottom">
+      <div class="lp-container">
+        <div class="lp-stories-head">
+          <span class="lp-section-num">04</span>
+          <h2>CERITA &amp; FORMAT VIDEO</h2>
+        </div>
 
-    <div id="harga-qris" class="landing-section">
-      <h2>10x Lebih Hemat, Pakai Rupiah &amp; QRIS</h2>
-      <div class="landing-pricing-grid">
-        <div class="landing-card">
-          <span class="pricing-label">Preview Gratis</span>
-          <div class="pricing-val">Rp 0</div>
-          <p>Coba animasi live, filter tahun/event, edit kendaraan, &amp; export 720p (dengan watermark).</p>
+        <div class="lp-stories-grid">
+          <article class="lp-story-tile warm">
+            <div class="lp-story-tile-content">
+              <span class="lp-tile-chip">2026 Recap</span>
+              <h3>Satu Tahun Perjalanan dalam 30 Detik</h3>
+              <p>Pacing adaptif otomatis agar rute setahun penuh terasa cepat, dinamis, dan seru.</p>
+            </div>
+          </article>
+
+          <article class="lp-story-tile violet">
+            <div class="lp-story-tile-content">
+              <span class="lp-tile-chip">Privasi Penuh</span>
+              <h3>Tanpa Upload ke Server</h3>
+              <p>Data GPS dibaca dengan Web Worker di browser kamu — aman &amp; bebas akun.</p>
+            </div>
+          </article>
         </div>
-        <div class="landing-card pricing-featured">
-          <span class="pricing-label">Export Pro (Bayar Saat Export)</span>
-          <div class="pricing-val">Rp 10.000 <span>/ export</span></div>
-          <p>Tanpa watermark, 1080p Full HD / 4K, 60 FPS, semua rasio (9:16, 1:1, 16:9), &amp; Recap Card. Bayar instan via <strong>QRIS</strong> (GoPay, OVO, DANA, ShopeePay, M-Banking).</p>
+
+        <div class="lp-final-cta">
+          <h2>SIAP BIKIN VIDEO <span>PERJALANAN</span> 2026 KAMU?</h2>
+          <div class="lp-final-pill">
+            <span>Gratis preview 720p • Rp 10.000 via QRIS tanpa watermark</span>
+            <a href="#landing-dropzone" class="lp-btn-orange">Mulai Sekarang</a>
+          </div>
         </div>
       </div>
+
+      <footer class="lp-footer">
+        <div class="lp-container lp-footer-row">
+          <span class="lp-brand-name light">Jyalan-Jyalan</span>
+          <div class="lp-footer-links">
+            <a href="#lp-services">Fitur</a>
+            <a href="#lp-packages">Cerita</a>
+            <a href="#lp-pricing">Harga QRIS</a>
+          </div>
+          <span class="lp-footer-copy">&copy; 2026 Jyalan-Jyalan</span>
+        </div>
+      </footer>
     </div>
   </section>
 
