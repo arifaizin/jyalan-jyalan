@@ -416,7 +416,7 @@ export function createStoryPickerModal({ modalHost }) {
 
             <div class="story-footer">
               <button type="button" class="btn btn-primary story-open-btn" id="btn-story-open-studio">
-                Buka Animasi di Studio &rarr;
+                Lihat Preview Video &rarr;
               </button>
             </div>
           </div>

@@ -12,7 +12,7 @@ import {
   SAMPLE_TRIPS,
   SAMPLE_GOOGLE_TAKEOUT_JSON,
 } from '../src/data/sampleTrips.js';
-import { buildJourney, defaultJourneyTitle } from '../src/export/journey.js';
+import { buildJourney, defaultJourneyTitle, hideFrequentPlaces } from '../src/export/journey.js';
 
 function assert(condition, message) {
   if (!condition) {
@@ -210,6 +210,40 @@ export async function runParserTests() {
         assert(zoomIn > zoomTravel + 2, `Camera must move in: ${zoomTravel} to ${zoomIn}`);
         const oneWay = buildJourney({ legs: [legs[8]] }, { durationSec: 15, width: 400, height: 711 });
         assert(oneWay.stays.length === 1, 'A one-way trip must stay at its destination');
+        const flying = journey.frameAt(journey.stays[1].from - 0.5);
+        assert(flying.marker.vehicle === 'plane', `Expected a plane marker, got ${flying.marker.vehicle}`);
+        assert(flying.marker.heading > Math.PI / 2 && flying.marker.heading < Math.PI, 'Plane must point south-east');
+        const groups = journey.stays.map((s) => journey.frameAt((s.from + s.to) / 2).dot.group);
+        assert(groups[0] !== groups[1], 'Each destination needs its own colour group');
+      },
+    },
+    {
+      name: 'hideFrequentPlaces never shows a point near home, using the whole import to find it',
+      fn: async () => {
+        const home = { lat: -6.8915, lng: 107.6107 };
+        const leg = (day, a, b) => ({
+          vehicle: 'car',
+          distanceMeters: 5000,
+          startTime: new Date(Date.UTC(2026, 0, day, 1)).toISOString(),
+          endTime: new Date(Date.UTC(2026, 0, day, 2)).toISOString(),
+          waypoints: [a, { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 }, b],
+        });
+        const legs = [];
+        for (let day = 1; day <= 60; day += 1) {
+          const jitter = { lat: home.lat + (day % 5) * 0.0004, lng: home.lng - (day % 3) * 0.0004 };
+          const away = { lat: -6.5 + (day % 20) * 0.05, lng: 107.9 + (day % 7) * 0.05 };
+          legs.push(leg(day, jitter, away), leg(day, away, jitter));
+        }
+        const metersFromHome = (p) => Math.hypot(p.lat - home.lat, (p.lng - home.lng) * 0.993) * 111195;
+        // Export only the last three days: home must still be recognised from the full history.
+        const trip = { name: 'x', legs: legs.slice(-6) };
+        const points = hideFrequentPlaces(trip, { legs }).legs.flatMap((l) => l.waypoints);
+        const near = points.filter((p) => metersFromHome(p) < 2000);
+        assert(near.length === 6, `Expected 6 home endpoints, got ${near.length}`);
+        assert(new Set(near.map((p) => `${p.lat},${p.lng}`)).size === 1, 'All must share one stand-in point');
+        assert(metersFromHome(near[0]) > 300, 'The stand-in must not be the home itself');
+        assert(points.length === 18 && trip.legs[0].waypoints[0].lat !== near[0].lat, 'Input must stay untouched');
+        assert(defaultJourneyTitle({ name: '-6.891, 107.610 → Bali', legs: [] }) === 'My Journey', 'Title must not leak coordinates');
       },
     },
     {

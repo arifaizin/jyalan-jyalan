@@ -5,7 +5,7 @@ import {
   createExportPreviewPlayer,
   renderAndRecordTripVideo,
 } from '../export/videoExporter.js';
-import { defaultJourneyTitle } from '../export/journey.js';
+import { defaultJourneyTitle, hideFrequentPlaces } from '../export/journey.js';
 import { escapeHtml } from './playbackHud.js';
 
 const PAID_CACHE_KEY = 'jyalan_paid_exports_v1';
@@ -44,7 +44,7 @@ function renderQrSvg(qrString) {
   return qr.createSvgTag({ cellSize: 5, margin: 3, scalable: true });
 }
 
-export function createExportVideoModal({ modalHost, store, showToast }) {
+export function createExportVideoModal({ modalHost, store, showToast, onChangeStory, onEditRoute }) {
   let pollTimer = null;
   let abortCtrl = null;
   let previewPlayer = null;
@@ -230,7 +230,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
           <div class="modal-header">
             <div>
               <h3>Export Video Studio</h3>
-              <p class="modal-subtitle">${trip.legs.length} segmen aktif • 10x lebih hemat dari TimelineVisualizer • Bayar QRIS saat export</p>
+              <p class="modal-subtitle">${trip.legs.length} perjalanan • Diproses di perangkatmu</p>
             </div>
             <button type="button" class="icon-btn" id="btn-close-export" aria-label="Tutup">✕</button>
           </div>
@@ -244,6 +244,10 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
               </div>
               <div class="preview-canvas-wrap">
                 <canvas id="export-live-preview"></canvas>
+              </div>
+              <div class="preview-links">
+                <button type="button" id="btn-change-story" class="btn btn-xs btn-ghost">Ganti periode</button>
+                <button type="button" id="btn-edit-route" class="btn btn-xs btn-ghost">Edit rute</button>
               </div>
             </div>
 
@@ -266,6 +270,35 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
               <label class="export-field-group">
                 <span class="field-label">Judul Video</span>
                 <input type="text" id="export-title" class="field-input" maxlength="60" value="${escapeHtml(defaultJourneyTitle(trip))}" />
+              </label>
+
+              <div class="export-options-row">
+                <label>
+                  <span>Penanda</span>
+                  <select id="export-marker" class="select-control">
+                    <option value="dot" selected>Titik</option>
+                    <option value="vehicle">Kendaraan</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Rute lama</span>
+                  <select id="export-history" class="select-control">
+                    <option value="fade" selected>Menghilang</option>
+                    <option value="keep">Tetap terlihat</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Warna rute (Pro)</span>
+                  <select id="export-colors" class="select-control">
+                    <option value="single" selected>Satu warna</option>
+                    <option value="destinations">Per destinasi</option>
+                  </select>
+                </label>
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="export-privacy" checked />
+                <span>Samarkan rumah &amp; tempat yang sering dikunjungi (digeser sampai ±2 km)</span>
               </label>
 
               <div class="export-tier-grid">
@@ -364,11 +397,13 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
     const btnTogglePreview = modalHost.querySelector('#btn-toggle-preview-play');
 
     const btnPreviewSound = modalHost.querySelector('#btn-toggle-preview-sound');
+    const colorsSelect = modalHost.querySelector('#export-colors');
+    const privateTrip = hideFrequentPlaces(trip, store.getActiveTrip());
 
     function readOptions() {
       const free = modalHost.querySelector('input[name="export-tier"]:checked')?.value === 'free';
       return {
-        trip,
+        trip: modalHost.querySelector('#export-privacy').checked ? privateTrip : trip,
         title: modalHost.querySelector('#export-title').value.trim() || defaultJourneyTitle(trip),
         aspectRatio: selectedRatio,
         quality: free ? 'free' : modalHost.querySelector('#export-quality').value,
@@ -376,6 +411,11 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
         durationSec: Number(modalHost.querySelector('#export-duration').value),
         sound: modalHost.querySelector('#export-sound').checked,
         watermark: free,
+        look: {
+          marker: modalHost.querySelector('#export-marker').value,
+          history: modalHost.querySelector('#export-history').value,
+          colors: free ? 'single' : colorsSelect.value,
+        },
       };
     }
 
@@ -387,14 +427,9 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
 
     function rebuildPreview() {
       stopPreview();
-      const { title, aspectRatio, durationSec, watermark } = readOptions();
       previewPlayer = createExportPreviewPlayer({
+        ...readOptions(),
         previewCanvas,
-        trip,
-        title,
-        aspectRatio,
-        durationSec,
-        watermark,
         onError: (err) => showToast(err?.message || 'Preview gagal dimuat', 'error'),
       });
       if (btnTogglePreview) btnTogglePreview.textContent = '⏸ Pause';
@@ -403,6 +438,7 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
 
     function syncCtaLabel() {
       const tier = modalHost.querySelector('input[name="export-tier"]:checked')?.value || 'pro';
+      colorsSelect.disabled = tier === 'free';
       if (tier === 'free') {
         btnStart.textContent = 'Export Preview Gratis (720p + Watermark)';
       } else {
@@ -425,6 +461,18 @@ export function createExportVideoModal({ modalHost, store, showToast }) {
     tierRadios.forEach((r) => r.addEventListener('change', syncCtaLabel));
     modalHost.querySelector('#export-duration')?.addEventListener('change', rebuildPreview);
     modalHost.querySelector('#export-title')?.addEventListener('change', rebuildPreview);
+    modalHost.querySelector('#export-privacy').addEventListener('change', rebuildPreview);
+    for (const id of ['#export-marker', '#export-history', '#export-colors']) {
+      modalHost.querySelector(id).addEventListener('change', () => previewPlayer?.setLook(readOptions().look));
+    }
+    modalHost.querySelector('#btn-change-story').addEventListener('click', () => {
+      closeModal();
+      onChangeStory();
+    });
+    modalHost.querySelector('#btn-edit-route').addEventListener('click', () => {
+      closeModal();
+      onEditRoute();
+    });
     btnPreviewSound.addEventListener('click', () =>
       setPreviewSound(btnPreviewSound.getAttribute('aria-pressed') !== 'true')
     );

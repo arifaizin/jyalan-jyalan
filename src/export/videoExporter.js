@@ -1,5 +1,7 @@
 import { createBasemap } from '../map/basemap.js';
 import { buildJourney } from './journey.js';
+import { getVehicleSvg } from '../map/vehicleIcons.js';
+import { VEHICLE_TYPES } from '../parsers/vehicleClassifier.js';
 import { renderSoundtrack } from './soundtrack.js';
 
 export const EXPORT_PRICE_IDR = 10000;
@@ -16,6 +18,7 @@ const TRAIL_BANDS = 24;
 // Frames are read back for encoding anyway, and drawing them on the GPU crashed Chrome on Intel.
 const CPU_CANVAS = { willReadFrequently: true };
 const PINK = '#E4005F';
+const DESTINATION_COLORS = [PINK, '#2563EB', '#EA580C', '#0D9488', '#7C3AED', '#CA8A04', '#16A34A', '#0891B2'];
 const NAVY = '#14213D';
 const SLATE = '#3B4A66';
 const PAPER = '255, 252, 251';
@@ -37,6 +40,27 @@ function loadFonts() {
   );
   return fontsPromise;
 }
+
+let iconsPromise = null;
+/** White vehicle icons by type. */
+function loadIcons() {
+  iconsPromise ??= Promise.all(
+    VEHICLE_TYPES.map(async (type) => {
+      const img = new Image();
+      img.src = `data:image/svg+xml,${encodeURIComponent(getVehicleSvg(type, 96, '#FFFFFF'))}`;
+      await img.decode();
+      return [type, img];
+    })
+  ).then(Object.fromEntries);
+  return iconsPromise;
+}
+
+/** How the journey is drawn. Can change while the preview plays. */
+export const DEFAULT_LOOK = {
+  marker: 'dot', // or 'vehicle'
+  history: 'fade', // or 'keep'
+  colors: 'single', // or 'destinations'
+};
 
 function formatKm(meters) {
   const km = meters / 1000;
@@ -62,13 +86,15 @@ function fitFont(ctx, text, weight, size, family, maxWidth) {
 }
 
 /** Draws any moment of the journey onto a canvas. Shared by the preview and the export. */
-async function createJourneyRenderer({ trip, title, durationSec, watermark, width, height }) {
+async function createJourneyRenderer({ trip, title, durationSec, watermark, width, height, look = DEFAULT_LOOK }) {
   const scale = Math.min(width, height) / LOGICAL_SHORT_SIDE;
   const w = width / scale;
   const h = height / scale;
   const tall = h > w * 1.2;
   const journey = buildJourney(trip, { durationSec, width: w, height: h });
-  const [basemap] = await Promise.all([createBasemap(w, h, scale), loadFonts()]);
+  const [basemap, icons] = await Promise.all([createBasemap(w, h, scale), loadIcons(), loadFonts()]);
+  const colorOf = (p) =>
+    look.colors === 'destinations' ? DESTINATION_COLORS[p.group % DESTINATION_COLORS.length] : PINK;
 
   const trailCanvas = document.createElement('canvas');
   trailCanvas.width = width;
@@ -85,13 +111,30 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.stroke();
   }
 
+  /** The whole track up to `now`, one stroke per colour. */
+  function drawTrack(ctx, now, toScreen, alpha) {
+    const { nodes } = journey;
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.6;
+    for (let start = 0; start < nodes.length - 1 && nodes[start + 1].t <= now; ) {
+      const color = colorOf(nodes[start + 1]);
+      let end = start + 1;
+      while (end < nodes.length - 1 && nodes[end + 1].t <= now && colorOf(nodes[end + 1]) === color) end += 1;
+      ctx.strokeStyle = color;
+      strokePath(ctx, nodes.slice(start, end + 1), toScreen);
+      start = end;
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawTrail(ctx, trail, now, toScreen, alpha) {
     trailCtx.setTransform(1, 0, 0, 1, 0, 0);
     trailCtx.clearRect(0, 0, width, height);
     trailCtx.setTransform(scale, 0, 0, scale, 0, 0);
     trailCtx.lineCap = 'round';
     trailCtx.lineJoin = 'round';
-    trailCtx.strokeStyle = PINK;
 
     // Split long straight segments so the fade is gradual along them.
     const step = journey.trailSec / TRAIL_BANDS;
@@ -101,18 +144,26 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       const parts = prev ? Math.ceil((p.t - prev.t) / step) : 0;
       for (let k = 1; k < parts; k += 1) {
         const f = k / parts;
-        points.push({ x: prev.x + (p.x - prev.x) * f, y: prev.y + (p.y - prev.y) * f, t: prev.t + (p.t - prev.t) * f });
+        points.push({
+          x: prev.x + (p.x - prev.x) * f,
+          y: prev.y + (p.y - prev.y) * f,
+          t: prev.t + (p.t - prev.t) * f,
+          group: p.group,
+        });
       }
       points.push(p);
     });
     const bandOf = (p) => Math.ceil(clamp01(1 - (now - p.t) / journey.trailSec) * TRAIL_BANDS);
     for (let start = 0; start < points.length - 1; ) {
       const band = bandOf(points[start + 1]);
+      const color = colorOf(points[start + 1]);
+      const sameRun = (p) => bandOf(p) === band && colorOf(p) === color;
       let end = start + 1;
-      while (end < points.length - 1 && bandOf(points[end + 1]) === band) end += 1;
+      while (end < points.length - 1 && sameRun(points[end + 1])) end += 1;
       const run = points.slice(start, end + 1);
       const strength = band / TRAIL_BANDS;
       const opacity = Math.min(1, 0.12 + strength * 1.3);
+      trailCtx.strokeStyle = color;
       trailCtx.lineWidth = 2.6 + 2.8 * strength;
       if (opacity < 1) {
         // Replace instead of blending, so overlapping runs do not darken each other.
@@ -130,7 +181,10 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.globalAlpha = 1;
   }
 
-  function drawDot(ctx, [x, y], t) {
+  function drawMarker(ctx, frame, [x, y], t) {
+    const color = colorOf(frame.dot);
+    const icon = look.marker === 'vehicle' ? icons[frame.marker.vehicle] : null;
+    const size = icon ? 1.35 : 1;
     const disc = (radius, fill) => {
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -138,14 +192,25 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       ctx.fill();
     };
     const pulse = (t % 1.5) / 1.5;
-    disc(12 + 18 * pulse, `rgba(228, 0, 95, ${0.34 * (1 - pulse) + 0.03})`);
+    ctx.globalAlpha = 0.34 * (1 - pulse) + 0.03;
+    disc(12 * size + 18 * pulse, color);
+    ctx.globalAlpha = 1;
     ctx.save();
     ctx.shadowColor = 'rgba(20, 33, 61, 0.35)';
     ctx.shadowBlur = 5 * scale;
-    disc(12, '#FFFFFF');
+    disc(12 * size, '#FFFFFF');
     ctx.restore();
-    disc(9.2, PINK);
-    disc(3.6, '#FFFFFF');
+    disc(9.2 * size * (icon ? 1.08 : 1), color);
+    if (!icon) {
+      disc(3.6, '#FFFFFF');
+      return;
+    }
+    ctx.save();
+    ctx.translate(x, y);
+    // Seen from above, only a plane may point any way; a tilted bus looks like an accident.
+    if (frame.marker.vehicle === 'plane') ctx.rotate(frame.marker.heading);
+    ctx.drawImage(icon, -8.5, -8.5, 17, 17);
+    ctx.restore();
   }
 
   function drawVeils(ctx, overview) {
@@ -214,7 +279,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     fitFont(ctx, title, 800, 27, TITLE_FONT, w - 110);
     ctx.fillText(title, 24, 56);
 
-    ctx.fillStyle = PINK;
+    ctx.fillStyle = colorOf(frame.dot);
     ctx.fillRect(24, 75.5, 17, 3);
     ctx.fillStyle = SLATE;
     ctx.font = `600 15px ${BODY_FONT}`;
@@ -252,19 +317,14 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.globalAlpha = 1;
     ctx.drawImage(basemap.canvas, 0, 0, w, h);
 
-    if (overviewAlpha > 0) {
-      ctx.globalAlpha = overviewAlpha;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 2.6;
-      ctx.strokeStyle = PINK;
-      strokePath(ctx, journey.nodes, toScreen);
-      ctx.globalAlpha = 1;
+    if (look.history === 'keep' && overviewAlpha < 1) {
+      drawTrack(ctx, t, toScreen, 0.4 * (1 - overviewAlpha));
     }
+    if (overviewAlpha > 0) drawTrack(ctx, Infinity, toScreen, overviewAlpha);
     if (overviewAlpha < 1 && frame.trail.length) {
       drawTrail(ctx, frame.trail, Math.min(t, journey.tEnd), toScreen, 1 - overviewAlpha);
     }
-    drawDot(ctx, toScreen(frame.dot), t);
+    drawMarker(ctx, frame, toScreen(frame.dot), t);
 
     drawVeils(ctx, overviewAlpha);
     // The large and small titles swap halfway instead of overlapping.
@@ -288,6 +348,9 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
 
   return {
     journey,
+    setLook(next) {
+      look = next;
+    },
     /** Draws right away with whatever tiles are loaded. */
     drawLive(ctx, t) {
       basemap.setCamera(journey.frameAt(t).camera);
@@ -304,7 +367,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
 }
 
 /** Looping preview for the export dialog. Starts muted. */
-export function createExportPreviewPlayer({ previewCanvas, trip, title, aspectRatio = '9:16', durationSec, watermark = false, onError }) {
+export function createExportPreviewPlayer({ previewCanvas, trip, title, aspectRatio = '9:16', durationSec, watermark = false, look = DEFAULT_LOOK, onError }) {
   const [width, height] = EXPORT_ASPECT_RATIOS[aspectRatio].free;
   previewCanvas.width = width;
   previewCanvas.height = height;
@@ -362,13 +425,14 @@ export function createExportPreviewPlayer({ previewCanvas, trip, title, aspectRa
     rafId = requestAnimationFrame(tick);
   }
 
-  const ready = createJourneyRenderer({ trip, title, durationSec, watermark, width, height })
+  const ready = createJourneyRenderer({ trip, title, durationSec, watermark, width, height, look })
     .then((created) => {
       if (destroyed) {
         created.destroy();
         return;
       }
       renderer = created;
+      renderer.setLook(look);
       if (playing) resume();
     })
     .catch((err) => {
@@ -385,6 +449,11 @@ export function createExportPreviewPlayer({ previewCanvas, trip, title, aspectRa
         resume();
       }
       return playing;
+    },
+    setLook(next) {
+      look = next;
+      renderer?.setLook(look);
+      if (!playing) renderer?.drawLive(ctx, position);
     },
     async setSound(enabled) {
       soundOn = enabled;
@@ -506,6 +575,7 @@ export async function renderAndRecordTripVideo({
   durationSec = 30,
   sound = true,
   watermark = false,
+  look = DEFAULT_LOOK,
   mirrorCanvas = null,
   onProgress,
   signal,
@@ -518,7 +588,7 @@ export async function renderAndRecordTripVideo({
   const ctx = canvas.getContext('2d', CPU_CANVAS);
   const mirrorCtx = mirrorCanvas?.getContext('2d');
 
-  const renderer = await createJourneyRenderer({ trip, title, durationSec, watermark, width, height });
+  const renderer = await createJourneyRenderer({ trip, title, durationSec, watermark, width, height, look });
   try {
     const soundtrack = sound ? await renderSoundtrack(renderer.journey) : null;
     const mb = await import('../vendor/mediabunny.min.mjs');

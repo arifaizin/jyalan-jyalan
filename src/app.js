@@ -423,7 +423,9 @@ async function bootstrap() {
   const exportModal = createExportVideoModal({
     modalHost: exportModalHostEl,
     store,
-    showToast: (msg) => showToast(toastHostEl, msg)
+    showToast: (msg) => showToast(toastHostEl, msg),
+    onChangeStory: () => openStoryPicker(),
+    onEditRoute: () => enterStudio()
   });
 
   btnImport.addEventListener('click', () => modals.openImport());
@@ -647,6 +649,19 @@ async function bootstrap() {
     if (landingViewEl) landingViewEl.classList.remove('hidden');
   }
 
+  function openStoryPicker({ fileName = store.getActiveTrip()?.name, trips = store.state.trips, stats } = {}) {
+    storyPicker.showPicker({
+      fileName,
+      trips,
+      stats,
+      onConfirm: (filterPatch) => {
+        store.setTimelineFilter(filterPatch);
+        exportModal.open();
+      },
+      onChangeFile: () => landingFileInput?.click()
+    });
+  }
+
   async function handleLandingFile(file) {
     if (!file) return;
     storyPicker.showProgress(file.name, file.size);
@@ -680,27 +695,7 @@ async function bootstrap() {
       store.addImportedTrips(unifiedTrips, { replace: true });
       store.setTimelineFilter({ year: 'all', startDate: '', endDate: '', eventLegId: 'all' });
 
-      setTimeout(() => {
-        storyPicker.showPicker({
-          fileName: file.name,
-          trips: store.state.trips,
-          stats: parsed.stats,
-          onConfirm: (filterPatch, label) => {
-            enterStudio();
-            store.setTimelineFilter(filterPatch);
-            store.setPlayback({ isPlaying: true, progress01: 0 });
-            requestAnimationFrame(() => {
-              map.resize();
-              map.fitTripBounds();
-              if (typeof map.render === 'function') map.render();
-            });
-            showToast(toastHostEl, `Memutar: ${label}`);
-          },
-          onChangeFile: () => {
-            landingFileInput?.click();
-          }
-        });
-      }, 220);
+      setTimeout(() => openStoryPicker({ fileName: file.name, stats: parsed.stats }), 220);
     } catch (err) {
       storyPicker.showError(err?.message || 'Gagal membaca file Google Location Export');
     }
@@ -720,24 +715,10 @@ async function bootstrap() {
     if (existing) store.selectTrip(existing.id);
     else store.addImportedTrips([sample]);
     const trip = store.getActiveTrip();
-    storyPicker.showPicker({
+    openStoryPicker({
       fileName: trip.name,
       trips: [trip],
-      stats: { totalPoints: trip.legs.reduce((n, l) => n + (l.waypoints?.length || 0), 0) },
-      onConfirm: (filterPatch, label) => {
-        enterStudio();
-        store.setTimelineFilter(filterPatch);
-        store.setPlayback({ isPlaying: true, progress01: 0 });
-        requestAnimationFrame(() => {
-          map.resize();
-          map.fitTripBounds();
-          if (typeof map.render === 'function') map.render();
-        });
-        showToast(toastHostEl, `Memutar: ${label}`);
-      },
-      onChangeFile: () => {
-        landingFileInput?.click();
-      }
+      stats: { totalPoints: trip.legs.reduce((n, l) => n + (l.waypoints?.length || 0), 0) }
     });
   }
 

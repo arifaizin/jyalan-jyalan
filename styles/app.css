@@ -1649,6 +1649,11 @@ select {
   border: 1px solid rgba(148, 163, 184, 0.16);
 }
 
+.preview-links {
+  display: flex;
+  gap: 8px;
+}
+
 #export-live-preview {
   max-width: 100%;
   max-height: 410px;

@@ -6,6 +6,8 @@ const GRID_FPS = 30;
 const PACING_EXPONENT = 0.7;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+const HIDE_CELL_DEG = 0.02;
+const HIDE_RADIUS_M = 2500; // reaches past the corner of a cell, 1.6 km from its middle
 const STAY_SHARE = 0.45; // most of the travel time that new destinations may take together
 const STAY_MIN_SEC = 1.6; // shorter than this and the zoom-in has no time to land
 const STAY_MAX_SEC = 3.2;
@@ -61,6 +63,62 @@ function smooth(values, radius) {
   return out;
 }
 
+/**
+ * Moves every point near home, work and other frequent places to the middle of a ~2 km grid cell, so
+ * a shared video shows the neighbourhood and never the address. The grid is fixed: random offsets
+ * would average out to the real spot over several videos.
+ * `history` is the whole import, because a filtered holiday does not reveal where home is.
+ */
+export function hideFrequentPlaces(trip, history = trip) {
+  const yearOf = (leg) => new Date(leg.startTime || 0).getFullYear();
+  const cellOf = (p) => ({
+    lat: Math.round(p.lat / HIDE_CELL_DEG) * HIDE_CELL_DEG,
+    lng: Math.round(p.lng / HIDE_CELL_DEG) * HIDE_CELL_DEG,
+  });
+
+  // Counted per year, so a former home is hidden too.
+  const years = new Map(trip.legs.map((leg) => [yearOf(leg), { total: 0, cells: new Map() }]));
+  for (const leg of history.legs) {
+    const year = years.get(yearOf(leg));
+    if (!year || !leg.waypoints?.length) continue;
+    for (const p of [leg.waypoints[0], leg.waypoints[leg.waypoints.length - 1]]) {
+      const cell = cellOf(p);
+      const key = `${cell.lat},${cell.lng}`;
+      const entry = year.cells.get(key) || { ...cell, count: 0 };
+      entry.count += 1;
+      year.cells.set(key, entry);
+      year.total += 1;
+    }
+  }
+  const hidden = [...years.values()].flatMap(({ total, cells }) => {
+    const all = [...cells.values()]; // in order of first appearance
+    const frequent = all.filter((c) => c.count >= Math.max(6, total * 0.08));
+    return frequent.length ? frequent : all.slice(0, 1);
+  });
+  // A home on the edge of a cell counts in two of them. Two stand-ins would give the edge away, so
+  // neighbours share the busiest one.
+  const standIns = [];
+  for (const cell of hidden.sort((a, b) => b.count - a.count)) {
+    cell.standIn = standIns.find((c) => haversineMeters(c, cell) < 3300);
+    if (!cell.standIn) standIns.push((cell.standIn = cell));
+  }
+
+  const move = (p) => {
+    let nearest = null;
+    let distance = HIDE_RADIUS_M;
+    for (const cell of hidden) {
+      if (Math.abs(cell.lat - p.lat) > 0.03) continue;
+      const d = haversineMeters(cell, p);
+      if (d < distance) [nearest, distance] = [cell, d];
+    }
+    return nearest ? { ...p, lat: nearest.standIn.lat, lng: nearest.standIn.lng } : p;
+  };
+  return {
+    ...trip,
+    legs: trip.legs.map((leg) => ({ ...leg, waypoints: (leg.waypoints || []).map(move) })),
+  };
+}
+
 /** Measures each leg and lowers its pacing weight every time the same two places are linked again. */
 function planLegs(trip) {
   const legs = [...(trip?.legs || [])]
@@ -74,6 +132,7 @@ function planLegs(trip) {
       return {
         path,
         fractions: cumulativeDistances.map((d) => (distanceMeters > 0 ? d / distanceMeters : 1)),
+        vehicle: leg.vehicle,
         meters: Number.isFinite(leg.distanceMeters) ? leg.distanceMeters : distanceMeters,
         startMs,
         endMs: Date.parse(leg.endTime) || startMs,
@@ -170,14 +229,18 @@ function layOutTrack(trip, tStart, tEnd) {
   let t = tStart;
   let meters = 0;
   let ms = null;
+  let vehicle = legs[0].vehicle;
+  // Colour group: the way to a destination and the stay there. Without stays, every leg is its own.
+  let group = 0;
   function addNode(p, time, m, stay) {
     const pos = project(p.lat, p.lng);
     const last = nodes[nodes.length - 1];
     if (last) pos.x += Math.round(last.x - pos.x);
     if (Number.isFinite(time)) ms = ms === null ? time : Math.max(ms, time);
-    nodes.push({ ...pos, ms, m, t, stay });
+    nodes.push({ ...pos, ms, m, t, stay, vehicle, group });
   }
   function addLeg(leg, rate, stay) {
+    vehicle = leg.vehicle;
     t += leg.gapWeight * rate;
     const from = t;
     leg.path.forEach((p, i) => {
@@ -192,7 +255,10 @@ function layOutTrack(trip, tStart, tEnd) {
   for (let i = 0; i < legs.length; i += 1) {
     addLeg(legs[i], rates.get(legs[i]));
     const visit = chosen.find((v) => v.arrival === i);
-    if (!visit) continue;
+    if (!visit) {
+      if (!chosen.length) group += 1;
+      continue;
+    }
     // Rest on arrival while the camera moves in, then replay the movement around the destination.
     const stay = { from: t, to: t + staySec };
     const arrivedAt = legs[i].path[legs[i].path.length - 1];
@@ -208,6 +274,7 @@ function layOutTrack(trip, tStart, tEnd) {
     const { path } = legs[visit.last];
     addNode(path[path.length - 1], visit.leftMs, meters, stay);
     stays.push(stay);
+    group += 1;
     i = visit.last;
   }
   return { nodes, moves, stays, meters };
@@ -258,6 +325,8 @@ export function buildJourney(trip, { durationSec, width, height }) {
       ms: a.ms === null ? b.ms : lerp(a.ms, b.ms, f),
       m: lerp(a.m, b.m, f),
       t,
+      vehicle: b.vehicle,
+      group: b.group,
     };
   };
 
@@ -333,6 +402,24 @@ export function buildJourney(trip, { durationSec, width, height }) {
     );
   });
 
+  // Icon per grid frame. Hundreds of short legs would make it flicker, so it changes at most twice a
+  // second, to whatever is used most in the moments that follow.
+  const markers = [];
+  grid.forEach((_, i) => {
+    const prev = markers[i - 1];
+    const [from, to] = [grid[Math.max(0, i - 4)], grid[Math.min(count - 1, i + 4)]];
+    const moving = Math.hypot(to.x - from.x, to.y - from.y) > 1e-7;
+    const heading = moving ? Math.atan2(to.x - from.x, from.y - to.y) : prev?.heading ?? 0;
+    if (prev && i - prev.since < GRID_FPS / 2) {
+      markers.push({ ...prev, heading });
+      return;
+    }
+    const uses = {};
+    for (const p of grid.slice(Math.max(0, i - 4), i + 12)) uses[p.vehicle] = (uses[p.vehicle] || 0) + 1;
+    const vehicle = Object.keys(uses).sort((a, b) => uses[b] - uses[a])[0];
+    markers.push({ vehicle, heading, since: vehicle === prev?.vehicle ? prev.since : i });
+  });
+
   const mix = (a, b, u) => {
     const zoom = lerp(a.zoom, b.zoom, u);
     const sa = 2 ** -a.zoom;
@@ -391,6 +478,7 @@ export function buildJourney(trip, { durationSec, width, height }) {
       return {
         camera: cameraAt(t),
         dot,
+        marker: markers[Math.round(((travelT - tStart) / (tEnd - tStart)) * (count - 1))],
         trail,
         // 1 on the opening and closing frames, 0 while travelling.
         overviewAlpha:
@@ -417,5 +505,7 @@ export function defaultJourneyTitle(trip) {
     const [y0, y1] = [new Date(first).getFullYear(), new Date(last).getFullYear()];
     return `My ${y0 === y1 ? y0 : `${y0}–${y1}`} Journey`;
   }
-  return trip?.name || trip?.title || 'My Journey';
+  const name = trip?.name || trip?.title || '';
+  // Unnamed trips are called after their coordinates, which may be somebody's home.
+  return name && !/-?\d+\.\d{3}/.test(name) ? name : 'My Journey';
 }
