@@ -1,10 +1,16 @@
-import { FlightyMapCanvas } from '../map/mapCanvas.js';
+import { FlightyMapCanvas } from './mapCanvas.js';
 
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
+// OpenStreetMap data served by OpenFreeMap: commercial use allowed, no request limits.
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/';
+const THEMES = {
+  light: { style: 'positron', land: '#FFFFFF', water: '#DCDCDC', waterText: '#B4B4B4', text: '#6B6B6B' },
+  dark: { style: 'dark', land: '#0E1729', water: '#070B14', waterText: '#3B4A66', text: '#8A9BB8', road: '#24324F' },
+};
 const LOAD_TIMEOUT_MS = 10000;
 const TILE_TIMEOUT_MS = 6000;
-const HIDDEN_LAYERS =
-  /^(park|boundary_3|building|landuse_|landcover_|highway-name|highway-shield|road_shield|airport|waterway_line_label|aeroway)/;
+const HIDDEN_LAYERS = /^(park|landuse_|landcover_|highway-shield|road_shield)/;
+const DETAIL_LAYERS =
+  /^(boundary_3|building|highway-name|airport|waterway_line_label|aeroway)/;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const toLngLat = ({ x, y }) => [
@@ -19,27 +25,43 @@ function createHost(width, height) {
   return host;
 }
 
-async function loadStyle() {
-  const res = await fetch(STYLE_URL, { signal: AbortSignal.timeout(LOAD_TIMEOUT_MS) });
+async function loadStyle(theme, detail) {
+  const colors = THEMES[theme];
+  const res = await fetch(STYLE_URL + colors.style, { signal: AbortSignal.timeout(LOAD_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Map style ${res.status}`);
   const style = await res.json();
-  style.layers = style.layers.filter((l) => !HIDDEN_LAYERS.test(l.id));
+  style.layers = style.layers.filter(
+    (l) => !HIDDEN_LAYERS.test(l.id) && (detail || !DETAIL_LAYERS.test(l.id))
+  );
   for (const layer of style.layers) {
-    if (layer.type === 'background') layer.paint = { 'background-color': '#FFFFFF' };
-    else if (layer.id === 'water') layer.paint = { 'fill-color': '#DCDCDC' };
-    else if (layer.id === 'waterway') layer.paint = { ...layer.paint, 'line-color': '#DCDCDC' };
-    else if (layer.type === 'line' && layer['source-layer'] === 'transportation') {
-      layer.paint = { ...layer.paint, 'line-opacity': 0.5 };
-    } else if (layer.type === 'symbol') {
-      const color = layer.id.startsWith('water_name') ? '#B4B4B4' : '#6B6B6B';
+    const isRoad = layer.type === 'line' && layer['source-layer'] === 'transportation';
+    if (layer.type === 'background') layer.paint = { 'background-color': colors.land };
+    else if (layer.id === 'water') layer.paint = { 'fill-color': colors.water };
+    else if (layer.id === 'waterway') layer.paint = { ...layer.paint, 'line-color': colors.water };
+    else if (isRoad && colors.road) layer.paint = { ...layer.paint, 'line-color': colors.road };
+    else if (isRoad && !detail) layer.paint = { ...layer.paint, 'line-opacity': 0.5 };
+    else if (layer.type === 'symbol') {
+      const color = layer.id.startsWith('water_name') ? colors.waterText : colors.text;
       layer.paint = { ...layer.paint, 'text-color': color };
     }
   }
   return style;
 }
 
-async function createVectorBasemap(width, height, pixelRatio) {
-  const [maplibre, style] = await Promise.all([import('../vendor/maplibre-gl.mjs'), loadStyle()]);
+/**
+ * Offscreen MapLibre map whose canvas is drawn underneath our own layers.
+ * `detail` keeps street names and buildings. `onChange` fires when new tiles are ready to draw.
+ */
+export async function createVectorBasemap(
+  width,
+  height,
+  pixelRatio,
+  { theme = 'light', detail = false, onChange } = {}
+) {
+  const [maplibre, style] = await Promise.all([
+    import('../vendor/maplibre-gl.mjs'),
+    loadStyle(theme, detail),
+  ]);
   const host = createHost(width, height);
   let map = null;
   try {
@@ -48,7 +70,9 @@ async function createVectorBasemap(width, height, pixelRatio) {
       style,
       pixelRatio,
       interactive: false,
-      attributionControl: false, // drawn into the video instead
+      attributionControl: false, // the video and the Studio page show their own
+      // Never let MapLibre shift the camera, or routes drawn on top would no longer line up.
+      transformConstrain: (center, zoom) => ({ center, zoom }),
       fadeDuration: 0, // labels must not depend on wall-clock time
       canvasContextAttributes: { preserveDrawingBuffer: true },
     });
@@ -70,12 +94,36 @@ async function createVectorBasemap(width, height, pixelRatio) {
   map.on('webglcontextlost', () => (contextLost = true));
   map.on('webglcontextrestored', () => (contextLost = false));
 
+  let current = '';
+  let drawing = false;
+  function redraw() {
+    drawing = true;
+    map.redraw();
+    drawing = false;
+  }
+  if (onChange) map.on('render', () => drawing || onChange());
+
   return {
     attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
     canvas: map.getCanvas(),
     setCamera(camera) {
+      const next = `${camera.x},${camera.y},${camera.zoom}`;
+      if (next === current) return;
+      current = next;
       map.jumpTo({ center: toLngLat(camera), zoom: camera.zoom });
-      map.redraw();
+      redraw();
+    },
+    resize(w, h, ratio) {
+      host.style.width = `${w}px`;
+      host.style.height = `${h}px`;
+      map.setPixelRatio(ratio);
+      map.resize();
+      redraw();
+    },
+    setLabels(visible) {
+      for (const layer of style.layers) {
+        if (layer.type === 'symbol') map.setLayoutProperty(layer.id, 'visibility', visible ? 'visible' : 'none');
+      }
     },
     /** Waits for the current camera's tiles. Polls, because rAF stops in background tabs. */
     async ready() {

@@ -8,7 +8,7 @@
 
 ## Key Features
 
-- **100% Offline-Ready Vector Map + Optional Dark Raster Tiles:** Built-in offline world coastlines & major cities canvas renderer (`#070B14` cockpit theme) with optional online CartoDB Dark Matter tile overlay that degrades gracefully when offline.
+- **100% Offline-Ready Vector Map + OpenStreetMap:** Built-in offline world coastlines & major cities canvas renderer (`#070B14` cockpit theme) with an online OpenStreetMap basemap (served by OpenFreeMap) that degrades gracefully when offline.
 - **Multi-Format Google Location History Parser:**
   - Google Takeout **Semantic Location History** (`timelineObjects[]` with `activitySegment` & `placeVisit`)
   - Google Maps **On-Device Timeline JSON** (`semanticSegments[]` with `activity` & `timelinePath`)

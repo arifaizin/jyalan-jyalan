@@ -6,7 +6,6 @@ const TILE_SIZE = 256;
 const MIN_ZOOM = 1.35;
 const MAX_ZOOM = 17.5;
 const MAX_LAT = 85.05112878;
-const MAX_TILE_CACHE = 160;
 
 const VEHICLE_STYLES = {
   plane: { color: DEFAULT_VEHICLE_COLORS.plane, dash: [7, 5], width: 2.6, glow: 12 },
@@ -90,7 +89,7 @@ function shortLabel(str, maxLen = 18) {
 
 /**
  * Interactive dark-cockpit Flighty-inspired map canvas with offline vector coastlines,
- * optional CartoDB Dark Matter tiles, multi-modal routes, smooth playback, and waypoint editing.
+ * an optional OpenStreetMap basemap, multi-modal routes, smooth playback, and waypoint editing.
  */
 export class FlightyMapCanvas {
   constructor(containerEl, callbacks = {}) {
@@ -139,8 +138,8 @@ export class FlightyMapCanvas {
     this.center = { lat: 15.0, lng: 112.0 };
     this.zoom = 2.6;
     this.tileLayerEnabled = false;
-    this.tileStyle = 'light_all';
-    this._tileCache = new Map();
+    this._basemap = null;
+    this._basemapTheme = null; // theme loaded or loading, null when off
     this.viewOptions = {
       theme: 'light',
       showHeatmap: false,
@@ -224,8 +223,10 @@ export class FlightyMapCanvas {
       this.dpr = dpr;
       this.canvas.width = Math.floor(w * dpr);
       this.canvas.height = Math.floor(h * dpr);
+      this._basemap?.resize(w, h, dpr);
       this.requestRender();
     }
+    this._syncBasemap();
   }
 
   destroy() {
@@ -245,7 +246,8 @@ export class FlightyMapCanvas {
       this._resizeObserver.disconnect();
       this._resizeObserver = null;
     }
-    this._tileCache.clear();
+    this._basemap?.destroy();
+    this._basemap = null;
     this._metricsCache.clear();
     if (this._ownsCanvas && this.canvas.parentNode) {
       this.canvas.parentNode.removeChild(this.canvas);
@@ -394,16 +396,56 @@ export class FlightyMapCanvas {
 
   setTileLayerEnabled(enabled) {
     this.tileLayerEnabled = Boolean(enabled);
+    this._syncBasemap();
     this.requestRender();
+  }
+
+  /** Loads, swaps or removes the OpenStreetMap basemap to match the current settings. */
+  _syncBasemap() {
+    // Wait until the map is on screen, so the landing page does not load it.
+    if (this.destroyed || (this.tileLayerEnabled && !this.containerEl.clientWidth)) return;
+    const theme = this.tileLayerEnabled ? this.viewOptions.theme : null;
+    if (theme === this._basemapTheme) return;
+    this._basemapTheme = theme;
+    if (!theme) {
+      this._basemap?.destroy();
+      this._basemap = null;
+      return;
+    }
+    import('./basemap.js')
+      .then(({ createVectorBasemap }) =>
+        createVectorBasemap(this.width, this.height, this.dpr, {
+          theme,
+          detail: true,
+          onChange: () => this.requestRender(),
+        })
+      )
+      .then((basemap) => {
+        if (this.destroyed || this._basemapTheme !== theme) {
+          basemap.destroy();
+          return;
+        }
+        this._basemap?.destroy(); // the previous theme stays up until now
+        this._basemap = basemap;
+        basemap.resize(this.width, this.height, this.dpr);
+        basemap.setLabels(this.viewOptions.showLabels);
+        this.requestRender();
+      })
+      .catch((err) => {
+        console.warn('OpenStreetMap tidak tersedia, memakai peta offline:', err);
+        const retry = () => {
+          if (this._basemapTheme !== theme) return;
+          this._basemapTheme = null;
+          this._syncBasemap();
+        };
+        window.addEventListener('online', retry, { once: true });
+      });
   }
 
   setViewOptions(patch = {}) {
     Object.assign(this.viewOptions, patch);
-    const nextTileStyle = this.viewOptions.theme === 'dark' ? 'dark_all' : 'light_all';
-    if (nextTileStyle !== this.tileStyle) {
-      this.tileStyle = nextTileStyle;
-      this._tileCache.clear();
-    }
+    this._syncBasemap();
+    if ('showLabels' in patch) this._basemap?.setLabels(patch.showLabels);
     this.requestRender();
   }
 
@@ -656,15 +698,17 @@ export class FlightyMapCanvas {
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // 1. Deep dark aviation ocean background
+    // 1. Ocean background, also visible beyond the poles
     this._drawBackground(ctx);
 
-    // 2. Offline vector continents & islands (always available as base/fallback)
-    this._drawVectorCoastlines(ctx);
-
-    // 3. Optional CartoDB Dark Matter raster tiles when online & enabled
-    if (this.tileLayerEnabled) {
-      this._drawDarkTiles(ctx);
+    if (this._basemap) {
+      // 2-3. OpenStreetMap basemap, which brings its own labels
+      const { x, y } = projectMercator01(this.center.lat, this.center.lng);
+      this._basemap.setCamera({ x, y, zoom: this.zoom - 1 }); // MapLibre counts zoom in 512 px tiles
+      ctx.drawImage(this._basemap.canvas, 0, 0, this.width, this.height);
+    } else {
+      // 2. Offline vector continents & islands (always available as fallback)
+      this._drawVectorCoastlines(ctx);
     }
 
     // 4. Subtle lat/lng radar graticule (only in dark mode)
@@ -678,7 +722,7 @@ export class FlightyMapCanvas {
     }
 
     // 6. Major hub cities
-    if (this.viewOptions.showLabels) {
+    if (this.viewOptions.showLabels && !this._basemap) {
       this._drawMajorCities(ctx);
     }
 
@@ -756,110 +800,6 @@ export class FlightyMapCanvas {
         }
       }
     }
-  }
-
-  _drawDarkTiles(ctx) {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return;
-    }
-
-    const z = Math.max(1, Math.min(18, Math.round(this.zoom)));
-    const numTiles = Math.pow(2, z);
-    const scale = Math.pow(2, this.zoom - z);
-    const drawTileSize = TILE_SIZE * scale;
-
-    const cProj = projectMercator01(this.center.lat, this.center.lng);
-    const worldSize = this._worldSize();
-    const topLeftWorldX = cProj.x * worldSize - this.width * 0.5;
-    const topLeftWorldY = cProj.y * worldSize - this.height * 0.5;
-
-    const minTX = Math.floor(topLeftWorldX / drawTileSize);
-    const maxTX = Math.floor((topLeftWorldX + this.width) / drawTileSize);
-    const minTY = Math.max(0, Math.floor(topLeftWorldY / drawTileSize));
-    const maxTY = Math.min(
-      numTiles - 1,
-      Math.floor((topLeftWorldY + this.height) / drawTileSize)
-    );
-
-    // Avoid excessive tile fetches if zoomed far out
-    if ((maxTX - minTX + 1) * (maxTY - minTY + 1) > 48) return;
-
-    for (let ty = minTY; ty <= maxTY; ty++) {
-      for (let tx = minTX; tx <= maxTX; tx++) {
-        const wrappedX = ((tx % numTiles) + numTiles) % numTiles;
-        const key = `${z}/${wrappedX}/${ty}`;
-        const tile = this._getOrFetchTile(key, z, wrappedX, ty);
-        if (tile && tile.status === 'loaded' && tile.img) {
-          const sx = tx * drawTileSize - topLeftWorldX;
-          const sy = ty * drawTileSize - topLeftWorldY;
-          ctx.save();
-          ctx.globalAlpha = 0.88;
-          ctx.drawImage(
-            tile.img,
-            sx,
-            sy,
-            drawTileSize + 0.6,
-            drawTileSize + 0.6
-          );
-          ctx.restore();
-        }
-      }
-    }
-  }
-
-  _getOrFetchTile(key, z, x, y) {
-    const existing = this._tileCache.get(key);
-    if (existing) {
-      // Refresh LRU order
-      this._tileCache.delete(key);
-      this._tileCache.set(key, existing);
-      return existing;
-    }
-
-    if (this._tileCache.size >= MAX_TILE_CACHE) {
-      const oldestKey = this._tileCache.keys().next().value;
-      if (oldestKey) this._tileCache.delete(oldestKey);
-    }
-
-    const entry = { status: 'loading', img: null };
-    this._tileCache.set(key, entry);
-
-    const sub = ['a', 'b', 'c', 'd'][(x + y) % 4];
-    const cartoPath =
-      this.tileStyle === 'voyager'
-        ? 'rastertiles/voyager'
-        : this.tileStyle === 'light_all'
-          ? 'light_all'
-          : 'dark_all';
-    const directUrl = `https://${sub}.basemaps.cartocdn.com/${cartoPath}/${z}/${x}/${y}.png`;
-
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (this.destroyed) return;
-      entry.status = 'loaded';
-      entry.img = img;
-      this.requestRender();
-    };
-    img.onerror = () => {
-      if (!img.dataset.fallbackUsed && img.src !== directUrl) {
-        img.dataset.fallbackUsed = '1';
-        img.src = directUrl;
-        return;
-      }
-      entry.status = 'error';
-      entry.img = null;
-    };
-
-    const isLocalStatic =
-      typeof window !== 'undefined' &&
-      (window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1');
-
-    img.src = isLocalStatic
-      ? directUrl
-      : `/api/tiles/${this.tileStyle}/${z}/${x}/${y}`;
-    return entry;
   }
 
   _drawHeatmap(ctx) {

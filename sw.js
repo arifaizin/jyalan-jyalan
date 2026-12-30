@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v15';
+const CACHE_VERSION = 'jyalan-jyalan-v16';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
@@ -21,6 +21,7 @@ const APP_SHELL_ASSETS = [
   './src/map/geoMath.js',
   './src/map/vehicleIcons.js',
   './src/map/mapCanvas.js',
+  './src/map/basemap.js',
   './src/state/tripStore.js',
   './src/ui/timelinePanel.js',
   './src/ui/playbackHud.js',
@@ -29,39 +30,14 @@ const APP_SHELL_ASSETS = [
   './src/ui/storyPickerModal.js',
   './src/export/videoExporter.js',
   './src/export/journey.js',
-  './src/export/basemap.js',
   './src/export/soundtrack.js',
   './assets/fonts/bricolage-grotesque-800.woff2',
   './assets/fonts/karla.woff2',
   './src/vendor/qrcode.mjs',
 ];
 
-// 1x1 transparent PNG fallback for offline external map tiles (prevents console errors / canvas taint)
-const TRANSPARENT_TILE_BASE64 =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-
-function createTransparentTileResponse() {
-  const binary = atob(TRANSPARENT_TILE_BASE64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new Response(bytes, {
-    status: 200,
-    headers: {
-      'Content-Type': 'image/png',
-      'Cache-Control': 'no-store',
-    },
-  });
-}
-
-function isTileRequest(url) {
-  return (
-    url.hostname.includes('basemaps.cartocdn.com') ||
-    url.hostname.includes('tile.openstreetmap.org') ||
-    /\/tiles?\//i.test(url.pathname) ||
-    /\/\d+\/\d+\/\d+(\.\w+)?$/i.test(url.pathname)
-  );
+function isMapRequest(url) {
+  return url.hostname === 'tiles.openfreemap.org';
 }
 
 self.addEventListener('install', (event) => {
@@ -99,13 +75,9 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Network first, so a deploy shows up on the next load. The cache only serves offline use.
 async function handleLocalAsset(request) {
   const cache = await caches.open(APP_SHELL_CACHE);
-  const cached = await cache.match(request, { ignoreSearch: true });
-  if (cached) {
-    return cached;
-  }
-
   try {
     const networkResponse = await fetch(request);
     if (networkResponse && networkResponse.ok) {
@@ -113,6 +85,10 @@ async function handleLocalAsset(request) {
     }
     return networkResponse;
   } catch (_err) {
+    const cached = await cache.match(request, { ignoreSearch: true });
+    if (cached) {
+      return cached;
+    }
     if (request.mode === 'navigate') {
       const fallback =
         (await cache.match('./index.html')) || (await cache.match('./'));
@@ -128,7 +104,7 @@ async function handleLocalAsset(request) {
   }
 }
 
-async function handleExternalTile(request) {
+async function handleMapRequest(request) {
   const tileCache = await caches.open(TILE_CACHE);
   try {
     const networkResponse = await fetch(request);
@@ -137,11 +113,7 @@ async function handleExternalTile(request) {
     }
     return networkResponse;
   } catch (_err) {
-    const cachedTile = await tileCache.match(request);
-    if (cachedTile) {
-      return cachedTile;
-    }
-    return createTransparentTileResponse();
+    return (await tileCache.match(request)) || Response.error();
   }
 }
 
@@ -158,7 +130,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (isTileRequest(url)) {
-    event.respondWith(handleExternalTile(request));
+  if (isMapRequest(url)) {
+    event.respondWith(handleMapRequest(request));
   }
 });

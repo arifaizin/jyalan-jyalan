@@ -1,4 +1,4 @@
-import { createBasemap } from './basemap.js';
+import { createBasemap } from '../map/basemap.js';
 import { buildJourney } from './journey.js';
 import { renderSoundtrack } from './soundtrack.js';
 

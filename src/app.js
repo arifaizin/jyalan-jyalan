@@ -466,7 +466,7 @@ async function bootstrap() {
   btnToggleTiles.addEventListener('click', () => {
     const next = !store.state.playback.tilesEnabled;
     store.setPlayback({ tilesEnabled: next });
-    showToast(toastHostEl, next ? 'Map tiles enabled (when online)' : 'Offline vector mode');
+    showToast(toastHostEl, next ? 'OpenStreetMap enabled (when online)' : 'Offline vector mode');
   });
 
   // Visual Layer Toggles (Light/Dark, Heatmap, Dot/Vehicle, Labels, Compass)

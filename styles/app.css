@@ -313,6 +313,23 @@ body {
   height: 100%;
 }
 
+.map-attribution {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 11;
+  margin: 0;
+  padding: 2px 7px;
+  font-size: 10px;
+  color: #334155;
+  background: rgba(255, 255, 255, 0.78);
+  border-top-left-radius: 6px;
+}
+
+.map-attribution a {
+  color: inherit;
+}
+
 /* Telemetry HUD */
 .telemetry-hud {
   position: absolute;
@@ -1159,7 +1176,7 @@ body {
   .playback-dock {
     left: 10px;
     right: 10px;
-    bottom: 10px;
+    bottom: 20px; /* leaves the map attribution readable */
     padding: 9px 11px;
     gap: 7px;
   }
@@ -2239,7 +2256,7 @@ body {
   .map-layer-toggles {
     left: 10px;
     right: 10px;
-    bottom: 108px;
+    bottom: 150px;
     justify-content: center;
   }
 }
