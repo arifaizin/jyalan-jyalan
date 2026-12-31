@@ -314,11 +314,12 @@ function layOutTrack(trip, tStart, tEnd) {
     const rate = stretch ? HOP_MIN_SEC / sumWeights(hop) : canStretch ? longTime / longWeight : evenRate;
     hop.forEach((leg) => rates.set(leg, rate));
   }
-  // Time beyond the limit for flights goes to the travel on the ground, or else to the stays.
+  // Time beyond the limit for flights goes to the travel on the ground, or else to the stays. With only
+  // flights to show, they keep it: the marker would stand still for most of the video.
   const secondsOf = (list) => list.reduce((sum, l) => sum + (l.gapWeight + l.weight) * rates.get(l), 0);
   const travelled = [...rates.keys()];
   const ground = travelled.filter((l) => l.vehicle !== 'plane');
-  if (ground.length || chosen.length) {
+  if (ground.length || chosen.some((v) => aroundOf(v).length)) {
     let freed = 0;
     for (const leg of travelled) {
       const excess = leg.vehicle === 'plane' ? leg.weight * rates.get(leg) - FLIGHT_MAX_SEC : 0;

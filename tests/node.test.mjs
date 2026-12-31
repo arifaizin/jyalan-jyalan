@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPayments, isLicenseKey } from '../netlify/lib/payments.mjs';
+import { buildJourney } from '../src/export/journey.js';
+import { createTripStore } from '../src/state/tripStore.js';
 import { chromeIntentUrl, isInAppBrowser } from '../src/ui/inAppBrowser.js';
+import { legsOnThisDay } from '../src/ui/storyPickerModal.js';
 import { runParserTests } from './parserTests.js';
 
 const ALICE = 'a'.repeat(64);
@@ -155,6 +158,44 @@ test('in-app browsers are told apart from real ones', () => {
     chromeIntentUrl(new URL('https://example.com/a?b=1')),
     'intent://example.com/a?b=1#Intent;scheme=https;package=com.android.chrome;end'
   );
+});
+
+test('"on this day" covers every earlier year by local date, and only when something moves', () => {
+  const now = new Date(2026, 11, 31, 20);
+  const home = [-6.89, 107.61];
+  const leg = (id, date, to) => ({
+    id,
+    vehicle: 'car',
+    distanceMeters: 5000,
+    startTime: date.toISOString(),
+    endTime: new Date(+date + 1800000).toISOString(),
+    waypoints: [home, to].map(([lat, lng]) => ({ lat, lng })),
+  });
+  const nearby = leg('a', new Date(2013, 11, 31, 5), [-6.891, 107.611]); // 05:00 is the day before in UTC
+  const far = leg('b', new Date(2020, 11, 31, 23), [-6.6, 106.8]);
+  const others = [leg('c', new Date(2020, 11, 30, 12), [-6.6, 106.8]), leg('d', new Date(2026, 11, 31, 9), [-6.6, 106.8])];
+  const legs = [nearby, others[0], far, others[1]];
+  assert.deepEqual(legsOnThisDay(legs, now).map((l) => l.id), ['a', 'b']);
+  assert.deepEqual(legsOnThisDay([nearby, ...others], now), []);
+
+  const store = createTripStore();
+  store.addImportedTrips([{ name: 'x', legs }], { replace: true });
+  store.setTimelineFilter({ legIds: ['a', 'b'] });
+  assert.equal(store.getFilteredTrip().legs.length, 2);
+  store.setTimelineFilter({ year: 'all' });
+  assert.equal(store.getFilteredTrip().legs.length, 4);
+});
+
+test('a video of a single flight keeps moving', () => {
+  const flight = {
+    vehicle: 'plane',
+    distanceMeters: 5800000,
+    startTime: '2025-06-10T02:00:00Z',
+    endTime: '2025-06-10T09:00:00Z',
+    waypoints: [{ lat: -6.9, lng: 107.6 }, { lat: 35.7, lng: 139.7 }],
+  };
+  const { stays, tStart, tEnd } = buildJourney({ legs: [flight] }, { durationSec: 15, width: 400, height: 711 });
+  assert.ok(stays[0].from - tStart > (tEnd - tStart) / 2);
 });
 
 test('licence keys are SHA-256 hex only', () => {

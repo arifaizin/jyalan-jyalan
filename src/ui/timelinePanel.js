@@ -148,7 +148,7 @@ export function createTimelinePanel({ rootEl, callbacks }) {
       const availableYears = callbacks.getAvailableYears?.() || [];
       const filter = state.timelineFilter || { year: 'all', startDate: '', endDate: '', eventLegId: 'all' };
       const hasActiveFilter =
-        filter.year !== 'all' || Boolean(filter.startDate) || Boolean(filter.endDate) || filter.eventLegId !== 'all';
+        filter.year !== 'all' || Boolean(filter.startDate) || Boolean(filter.endDate) || Boolean(filter.legIds) || filter.eventLegId !== 'all';
 
       const yearPillsHtml = ['all', ...availableYears]
         .map((y) => {

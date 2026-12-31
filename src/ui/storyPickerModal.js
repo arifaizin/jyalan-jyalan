@@ -1,4 +1,5 @@
-import { findOutings } from '../export/journey.js';
+import { findOutings, hideFrequentPlaces } from '../export/journey.js';
+import { haversineMeters } from '../map/geoMath.js';
 import { placeNameAt } from '../map/placeNames.js';
 import { escapeHtml } from './playbackHud.js';
 
@@ -71,7 +72,21 @@ function computeFileSummary(allLegs) {
   };
 }
 
-function buildYearStories(allLegs, year) {
+/**
+ * This calendar day in earlier years. Empty when nothing would move on screen: a day around the
+ * house shrinks to a single point once frequent places are hidden.
+ */
+export function legsOnThisDay(allLegs, now = new Date()) {
+  const legs = allLegs.filter((l) => {
+    const d = new Date(l.startTime || NaN);
+    return d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() < now.getFullYear();
+  });
+  if (!legs.length) return [];
+  const points = hideFrequentPlaces({ legs }, { legs: allLegs }).legs.flatMap((l) => l.waypoints);
+  return points.some((p) => haversineMeters(points[0], p) > 500) ? legs : [];
+}
+
+function buildYearStories(allLegs, year, outings) {
   const yearLegs =
     year === 'all'
       ? allLegs
@@ -96,7 +111,7 @@ function buildYearStories(allLegs, year) {
     filter: { year: String(year), startDate: '', endDate: '', eventLegId: 'all' },
   };
 
-  // 2. Trip Highlights (cluster separated by > 36h gaps, pick highest distance cluster)
+  // 2. Trip Highlights (longest outing, or else the longest cluster separated by > 36h gaps)
   const clusters = [];
   let cur = [];
   for (const leg of yearLegs) {
@@ -120,15 +135,16 @@ function buildYearStories(allLegs, year) {
       bestCluster = c;
     }
   }
-  const cStart = Date.parse(bestCluster[0].startTime);
-  const cEnd = Date.parse(bestCluster[bestCluster.length - 1].endTime || bestCluster[bestCluster.length - 1].startTime);
-  const tripHighlight = {
+  const longest = outings.reduce((a, b) => (a && a.meters >= b.meters ? a : b), null);
+  const cStart = longest?.startMs ?? Date.parse(bestCluster[0].startTime);
+  const cEnd = longest?.endMs ?? Date.parse(bestCluster[bestCluster.length - 1].endTime || bestCluster[bestCluster.length - 1].startTime);
+  // Daily routine has no gaps, so the only cluster can be the whole period, which the recap covers.
+  const tripHighlight = (longest || clusters.length > 1) && {
     id: `trip-${year}`,
     title: 'Perjalanan terjauh',
     videoTitle: year === 'all' ? 'Perjalanan Terjauhku' : `Perjalanan Terjauh ${year}`,
-    subtitle: `${formatShortDate(cStart)} – ${formatShortDate(cEnd)}`,
-    distanceMeters: bestClusterDist,
-    legs: bestCluster,
+    subtitle: `${formatShortDate(cStart)} – ${formatShortDate(cEnd)}${year === 'all' ? ` ${new Date(cEnd).getFullYear()}` : ''}`,
+    distanceMeters: longest?.meters ?? bestClusterDist,
     filter: {
       year: String(year),
       startDate: formatDateInput(cStart),
@@ -278,9 +294,7 @@ export function createStoryPickerModal({ modalHost }) {
     let showCustomDates = false;
     const outingsByYear = new Map();
 
-    const now = new Date();
-    const today = `-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const onThisDayLegs = allLegs.filter((l) => String(l.startTime || '').slice(4, 10) === today);
+    const onThisDayLegs = legsOnThisDay(allLegs);
 
     const confirm = (filter) => {
       close();
@@ -315,13 +329,13 @@ export function createStoryPickerModal({ modalHost }) {
     }
 
     function render() {
-      const stories = buildYearStories(allLegs, selectedYear);
-      const recap = stories[0];
       const outings = outingsOf(selectedYear);
+      const stories = buildYearStories(allLegs, selectedYear, selectedYear === 'all' ? summary.years.flatMap(outingsOf) : outings);
+      const recap = stories[0];
       const far = outings.filter((o) => o.away >= FAR_METERS);
       const shown = showAllOutings ? outings : (far.length ? far : outings).slice(0, ROWS_AT_FIRST);
       // Without a list, the longest trip is the next best thing.
-      const others = stories.slice(outings.length ? 2 : 1);
+      const others = stories.slice(1).filter((st) => !outings.length || !st.id.startsWith('trip-'));
 
       const yearBtn = (year, label) =>
         `<button type="button" class="story-year-tab ${selectedYear === year ? 'active' : ''}" data-story-year="${year}" aria-pressed="${selectedYear === year}">${label}</button>`;
@@ -435,7 +449,7 @@ export function createStoryPickerModal({ modalHost }) {
         const story = stories.find((st) => st.id === btn.dataset.storyId);
         confirm({ ...story.filter, title: story.videoTitle });
       });
-      on('#btn-story-on-this-day', () => confirm({ eventLegId: onThisDayLegs[0].id, title: 'Hari Ini, Dulu' }));
+      on('#btn-story-on-this-day', () => confirm({ legIds: onThisDayLegs.map((l) => l.id), title: 'Hari Ini, Dulu' }));
       on('#btn-toggle-custom-dates', (btn) => {
         showCustomDates = !showCustomDates;
         btn.setAttribute('aria-expanded', String(showCustomDates));
@@ -443,8 +457,9 @@ export function createStoryPickerModal({ modalHost }) {
       });
       modalHost.querySelector('#story-custom-dates').addEventListener('submit', (e) => {
         e.preventDefault();
-        const startDate = modalHost.querySelector('#story-start-date').value;
-        const endDate = modalHost.querySelector('#story-end-date').value;
+        let startDate = modalHost.querySelector('#story-start-date').value;
+        let endDate = modalHost.querySelector('#story-end-date').value;
+        if (startDate && endDate && startDate > endDate) [startDate, endDate] = [endDate, startDate];
         if (startDate || endDate) confirm({ startDate, endDate, title: customTitle(startDate, endDate) });
       });
 

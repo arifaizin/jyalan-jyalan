@@ -297,6 +297,7 @@ export function createTripStore() {
       (f.year && f.year !== 'all') ||
       Boolean(f.startDate) ||
       Boolean(f.endDate) ||
+      Boolean(f.legIds) ||
       (f.eventLegId && f.eventLegId !== 'all');
 
     const storyTitle = f.title;
@@ -305,7 +306,10 @@ export function createTripStore() {
     const startBoundary = f.startDate ? Date.parse(`${f.startDate}T00:00:00`) : NaN;
     const endBoundary = f.endDate ? Date.parse(`${f.endDate}T23:59:59.999`) : NaN;
 
+    const legIds = f.legIds && new Set(f.legIds);
+
     const matches = (leg) => {
+      if (legIds && !legIds.has(leg.id)) return false;
       if (f.eventLegId && f.eventLegId !== 'all' && leg.id !== f.eventLegId) {
         return false;
       }
@@ -347,8 +351,8 @@ export function createTripStore() {
   }
 
   function setTimelineFilter(patch) {
-    // The title belongs to one choice in the story picker; any other filter change drops it.
-    Object.assign(state.timelineFilter, { title: '' }, patch);
+    // These belong to one choice in the story picker; any other filter change drops them.
+    Object.assign(state.timelineFilter, { title: '', legIds: null }, patch);
     const filtered = getFilteredTrip();
     if (filtered && filtered.legs.length > 0) {
       const stillExists = filtered.legs.some((l) => l.id === state.activeLegId);
