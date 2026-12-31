@@ -276,198 +276,164 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     modalHost.innerHTML = `
       <div class="modal-backdrop" id="export-modal-backdrop">
-        <div class="modal-card export-modal-card export-modal-wide" role="dialog" aria-modal="true" aria-label="Export Video Perjalanan">
-          <div class="modal-header">
-            <div>
-              <h3>Export Video Studio</h3>
-              <p class="modal-subtitle">${trip.legs.length} perjalanan • Diproses di perangkatmu</p>
+        <div class="modal-card export-modal-card" role="dialog" aria-modal="true" aria-label="Buat video atau poster">
+          <div class="export-preview-pane">
+            <div class="preview-canvas-wrap">
+              <canvas id="export-live-preview"></canvas>
             </div>
-            <button type="button" class="icon-btn" id="btn-close-export" aria-label="Tutup">✕</button>
+            <div class="preview-links">
+              <button type="button" id="btn-toggle-preview-play" data-video-only class="dialog-chip">⏸ Pause</button>
+              <button type="button" id="btn-toggle-preview-sound" data-video-only class="dialog-chip" aria-pressed="false">🔇 Suara</button>
+              <button type="button" id="btn-change-story" class="dialog-chip">Ganti periode</button>
+              <button type="button" id="btn-edit-route" class="dialog-chip">Edit rute</button>
+            </div>
           </div>
 
-          <div class="export-studio-grid">
-            <div class="export-preview-pane">
-              <div class="preview-stage-head">
-                <span class="preview-badge">Preview</span>
-                <button type="button" id="btn-toggle-preview-sound" data-video-only class="btn btn-xs btn-ghost" aria-pressed="false">🔇 Suara</button>
-                <button type="button" id="btn-toggle-preview-play" data-video-only class="btn btn-xs btn-ghost">⏸ Pause</button>
-              </div>
-              <div class="preview-canvas-wrap">
-                <canvas id="export-live-preview"></canvas>
-              </div>
-              <div class="preview-links">
-                <button type="button" id="btn-change-story" class="btn btn-xs btn-ghost">Ganti periode</button>
-                <button type="button" id="btn-edit-route" class="btn btn-xs btn-ghost">Edit rute</button>
-              </div>
+          <div class="export-panel">
+            <div class="dialog-head">
+              <h3>Jadikan kenangan</h3>
+              <button type="button" class="dialog-close" id="btn-close-export" aria-label="Tutup">✕</button>
             </div>
 
-            <div class="modal-body export-modal-body">
-              <div class="ratio-pill-row ratio-pill-row-2" role="group" aria-label="Jenis hasil">
-                <button type="button" class="ratio-pill active" data-view="video" aria-pressed="true">
-                  <strong>Video</strong>
-                  <span>MP4 dengan musik</span>
-                </button>
-                <button type="button" class="ratio-pill" data-view="poster" aria-pressed="false">
-                  <strong>Poster rekap</strong>
-                  <span>PNG 9:16 • Gratis</span>
-                </button>
+            <div class="choice-row" role="group" aria-label="Jenis hasil">
+              <button type="button" class="choice" data-view="video" aria-pressed="true"><strong>Video</strong><small>MP4 dengan musik</small></button>
+              <button type="button" class="choice" data-view="poster" aria-pressed="false"><strong>Poster</strong><small>Gratis</small></button>
+            </div>
+
+            <label class="dialog-field">
+              <span>Judul</span>
+              <input type="text" id="export-title" maxlength="60" value="${escapeHtml(defaultJourneyTitle(trip))}" />
+            </label>
+
+            <div class="dialog-tabs" role="tablist" aria-label="Pengaturan">
+              <button type="button" role="tab" id="tab-ukuran" aria-controls="panel-ukuran" data-tab="ukuran" data-video-only>Ukuran</button>
+              <button type="button" role="tab" id="tab-gaya" aria-controls="panel-gaya" data-tab="gaya">Gaya</button>
+              <button type="button" role="tab" id="tab-privasi" aria-controls="panel-privasi" data-tab="privasi">Privasi</button>
+            </div>
+
+            <div class="dialog-panel" role="tabpanel" id="panel-ukuran" aria-labelledby="tab-ukuran" data-panel="ukuran">
+              <div class="choice-row" role="group" aria-label="Ukuran video">
+                ${Object.values(EXPORT_ASPECT_RATIOS)
+                  .map(
+                    (r, i) =>
+                      `<button type="button" class="choice ${i === 0 ? 'active' : ''}" data-ratio="${r.id}" aria-pressed="${i === 0}"><strong>${r.label}</strong><small>${r.id}</small></button>`
+                  )
+                  .join('')}
               </div>
-
-              <div class="export-field-group" data-video-only>
-                <label class="field-label">Ukuran</label>
-                <div class="ratio-pill-row">
-                  ${Object.values(EXPORT_ASPECT_RATIOS)
-                    .map(
-                      (r, i) => `
-                    <button type="button" class="ratio-pill ${i === 0 ? 'active' : ''}" data-ratio="${r.id}">
-                      <strong>${r.id}</strong>
-                      <span>${r.label.replace(r.id, '').trim()}</span>
-                    </button>`
-                    )
-                    .join('')}
-                </div>
-              </div>
-
-              <label class="export-field-group">
-                <span class="field-label">Judul</span>
-                <input type="text" id="export-title" class="field-input" maxlength="60" value="${escapeHtml(defaultJourneyTitle(trip))}" />
-              </label>
-
-              <div class="ratio-pill-row ratio-pill-row-2" role="group" aria-label="Gaya peta">
-                <button type="button" class="ratio-pill active" data-style="klasik" aria-pressed="true">
-                  <strong>Gaya Klasik</strong>
-                  <span>Peta putih, bersih</span>
-                </button>
-                <button type="button" class="ratio-pill" data-style="tiket" aria-pressed="false">
-                  <strong>Gaya Tiket (Pro)</strong>
-                  <span>Peta biru, info di tiket</span>
-                </button>
-              </div>
-
-              <div class="export-options-row">
-                <label data-video-only>
-                  <span>Penanda</span>
-                  <select id="export-marker" class="select-control">
-                    <option value="dot" selected>Titik</option>
-                    <option value="vehicle">Kendaraan</option>
-                    <option value="photo">Foto sendiri (Pro)</option>
-                  </select>
-                </label>
-                <label data-video-only>
-                  <span>Rute lama</span>
-                  <select id="export-history" class="select-control">
-                    <option value="fade" selected>Menghilang</option>
-                    <option value="keep">Tetap terlihat</option>
-                  </select>
-                </label>
-                <label>
-                  <span>Warna rute (Pro)</span>
-                  <select id="export-colors" class="select-control">
-                    <option value="single" selected>Satu warna</option>
-                    <option value="destinations">Per perjalanan</option>
-                  </select>
-                </label>
-              </div>
-
-              <div id="marker-photo-row" class="marker-photo-row hidden">
-                <canvas id="marker-photo-thumb" width="72" height="72" aria-hidden="true"></canvas>
-                <button type="button" id="btn-marker-photo" class="btn btn-xs btn-ghost">Ganti foto</button>
-                <span>Foto tidak diunggah.</span>
-                <input type="file" id="marker-photo-input" class="sr-only" accept="image/*" tabindex="-1" aria-hidden="true" />
-              </div>
-
-              <label class="checkbox-row">
-                <input type="checkbox" id="export-privacy" checked />
-                <span>Samarkan rumah &amp; tempat yang sering dikunjungi (digeser sampai ±2 km)</span>
-              </label>
-
-              <div class="export-tier-grid" data-video-only>
-                <label class="tier-card">
-                  <input type="radio" name="export-tier" value="free" />
-                  <div class="tier-card-body">
-                    <div class="tier-head">
-                      <strong>Preview Gratis</strong>
-                      <span class="tier-price">Rp 0</span>
-                    </div>
-                    <p>720p, 30 fps • Watermark</p>
-                  </div>
-                </label>
-
-                <label class="tier-card tier-card-pro">
-                  <input type="radio" name="export-tier" value="pro" checked />
-                  <div class="tier-card-body">
-                    <div class="tier-head">
-                      <strong>Export Pro</strong>
-                      <span class="tier-price pro-price" id="pro-price">${formatRupiah(EXPORT_PRICE_IDR)}</span>
-                    </div>
-                    <p>Tanpa watermark • 1080p/4K, 60 fps • Gaya Tiket, warna per perjalanan &amp; foto penanda</p>
-                  </div>
-                </label>
-              </div>
-
-              <div class="export-options-row" data-video-only>
-                <label>
-                  <span>Resolusi Pro</span>
-                  <select id="export-quality" class="select-control">
-                    <option value="1080p" selected>Full HD (1080p)</option>
-                    <option value="4k">Ultra HD (4K)</option>
-                  </select>
-                </label>
-                <label>
-                  <span>FPS</span>
-                  <select id="export-fps" class="select-control">
-                    <option value="30" selected>30 FPS</option>
-                    <option value="60">60 FPS</option>
-                  </select>
-                </label>
-                <label>
+              <div class="dialog-fields">
+                <label class="dialog-field">
                   <span>Durasi</span>
-                  <select id="export-duration" class="select-control">
+                  <select id="export-duration">
                     <option value="15">15 detik</option>
                     <option value="30" ${isRecap ? '' : 'selected'}>30 detik</option>
                     <option value="60" ${isRecap ? 'selected' : ''}>60 detik</option>
                   </select>
                 </label>
+                <label class="dialog-field">
+                  <span>Resolusi (Pro)</span>
+                  <select id="export-quality">
+                    <option value="1080p" selected>Full HD</option>
+                    <option value="4k">4K</option>
+                  </select>
+                </label>
+                <label class="dialog-field">
+                  <span>Gerakan (Pro)</span>
+                  <select id="export-fps">
+                    <option value="30" selected>30 fps</option>
+                    <option value="60">60 fps</option>
+                  </select>
+                </label>
               </div>
+              <label class="dialog-check"><input type="checkbox" id="export-sound" checked /><span>Musik &amp; efek suara</span></label>
+            </div>
 
-              <label class="checkbox-row" data-video-only>
-                <input type="checkbox" id="export-sound" checked />
-                <span>Musik &amp; efek suara</span>
-              </label>
+            <div class="dialog-panel hidden" role="tabpanel" id="panel-gaya" aria-labelledby="tab-gaya" data-panel="gaya">
+              <div class="choice-row" role="group" aria-label="Gaya peta">
+                <button type="button" class="choice" data-style="klasik" aria-pressed="true"><strong>Klasik</strong><small>Peta putih, bersih</small></button>
+                <button type="button" class="choice" data-style="tiket" aria-pressed="false"><strong>Tiket (Pro)</strong><small>Peta biru, info di tiket</small></button>
+              </div>
+              <div class="dialog-fields">
+                <label class="dialog-field" data-video-only>
+                  <span>Penanda</span>
+                  <select id="export-marker">
+                    <option value="dot" selected>Titik</option>
+                    <option value="vehicle">Kendaraan</option>
+                    <option value="photo">Foto sendiri (Pro)</option>
+                  </select>
+                </label>
+                <label class="dialog-field" data-video-only>
+                  <span>Rute lama</span>
+                  <select id="export-history">
+                    <option value="fade" selected>Menghilang</option>
+                    <option value="keep">Tetap terlihat</option>
+                  </select>
+                </label>
+                <label class="dialog-field">
+                  <span>Warna rute (Pro)</span>
+                  <select id="export-colors">
+                    <option value="single" selected>Satu warna</option>
+                    <option value="destinations">Per perjalanan</option>
+                  </select>
+                </label>
+              </div>
+              <div id="marker-photo-row" class="marker-photo-row hidden">
+                <canvas id="marker-photo-thumb" width="72" height="72" aria-hidden="true"></canvas>
+                <button type="button" id="btn-marker-photo" class="dialog-chip">Ganti foto</button>
+                <span>Foto tidak diunggah.</span>
+                <input type="file" id="marker-photo-input" class="sr-only" accept="image/*" tabindex="-1" aria-hidden="true" />
+              </div>
+              <label class="dialog-check"><input type="checkbox" id="export-cities" checked /><span>Tampilkan nama kota <span data-video-only>di akhir video</span></span></label>
+            </div>
 
-              <div id="qris-payment-panel" class="qris-panel hidden">
-                <div class="qris-header">
-                  <span class="qris-badge">QRIS</span>
-                  <span id="qris-mode-badge" class="qris-mode-pill">QRIS via Midtrans</span>
-                  <strong class="qris-amount">${formatRupiah(EXPORT_PRICE_IDR)}</strong>
+            <div class="dialog-panel hidden" role="tabpanel" id="panel-privasi" aria-labelledby="tab-privasi" data-panel="privasi">
+              <label class="dialog-check"><input type="checkbox" id="export-privacy" checked /><span>Samarkan rumah &amp; tempat yang sering dikunjungi (digeser sampai ±2 km)</span></label>
+              <p class="dialog-note">File dan rutemu diproses di perangkat ini, tidak diunggah.</p>
+            </div>
+
+            <div id="qris-payment-panel" class="qris-panel hidden">
+              <div class="qris-header">
+                <span class="qris-badge">QRIS</span>
+                <span id="qris-mode-badge" class="qris-mode-pill">QRIS via Midtrans</span>
+                <strong class="qris-amount">${formatRupiah(EXPORT_PRICE_IDR)}</strong>
+              </div>
+              <div id="qris-svg-box" class="qris-svg-box"></div>
+              <p id="qris-status-text" class="qris-status-text" role="status"></p>
+              <p class="qris-status-text">Sekali bayar untuk file ini. Unggah file yang sama di perangkat lain, Pro tetap aktif.</p>
+              <p id="qris-order-id" class="qris-status-text"></p>
+              <p class="qris-status-text">
+                Dengan membayar, kamu menyetujui
+                <a href="./syarat-ketentuan.html" target="_blank" rel="noopener">syarat &amp; ketentuan</a> dan
+                <a href="./syarat-ketentuan.html#pengembalian-dana" target="_blank" rel="noopener">kebijakan pengembalian dana</a>.
+              </p>
+              <div class="qris-btn-row">
+                <button type="button" id="btn-qris-simulate" class="dialog-cta hidden"></button>
+                <button type="button" id="btn-qris-download" class="dialog-chip">Unduh QRIS</button>
+                <button type="button" id="btn-qris-cancel" class="dialog-chip">Batal</button>
+              </div>
+            </div>
+
+            <div id="export-progress-box" class="export-progress-box hidden">
+              <div class="progress-track">
+                <div id="export-progress-fill" class="progress-fill" style="width:0%"></div>
+              </div>
+              <p id="export-progress-label">Menyiapkan renderer...</p>
+            </div>
+
+            <div id="export-actions-area" class="export-actions-area">
+              <div class="pay-bar">
+                <div data-video-only>
+                  <strong id="pro-price">${formatRupiah(EXPORT_PRICE_IDR)}</strong>
+                  <small id="pro-note"></small>
                 </div>
-                <div id="qris-svg-box" class="qris-svg-box"></div>
-                <p id="qris-status-text" class="qris-status-text" role="status"></p>
-                <p class="qris-status-text">Sekali bayar untuk file ini. Unggah file yang sama di perangkat lain, Pro tetap aktif.</p>
-                <p id="qris-order-id" class="qris-status-text"></p>
-                <p class="qris-status-text">
-                  Dengan membayar, kamu menyetujui
-                  <a href="./syarat-ketentuan.html" target="_blank" rel="noopener">syarat &amp; ketentuan</a> dan
-                  <a href="./syarat-ketentuan.html#pengembalian-dana" target="_blank" rel="noopener">kebijakan pengembalian dana</a>.
-                </p>
-                <div class="qris-btn-row">
-                  <button type="button" id="btn-qris-simulate" class="btn btn-primary hidden"></button>
-                  <button type="button" id="btn-qris-download" class="btn btn-ghost">Unduh QRIS</button>
-                  <button type="button" id="btn-qris-cancel" class="btn btn-ghost">Batal</button>
+                <div class="hidden" data-poster-only>
+                  <strong>Gratis</strong>
+                  <small>Tanpa watermark</small>
                 </div>
+                <button type="button" id="btn-free-export" class="pay-free">Gratis, ada watermark</button>
+                <button type="button" id="btn-share-poster" class="pay-free hidden" data-poster-only>Bagikan</button>
+                <button type="button" id="btn-start-export" class="dialog-cta"></button>
               </div>
-
-              <div id="export-progress-box" class="export-progress-box hidden">
-                <div class="progress-track">
-                  <div id="export-progress-fill" class="progress-fill" style="width:0%"></div>
-                </div>
-                <p id="export-progress-label">Menyiapkan renderer...</p>
-              </div>
-
-              <div id="export-actions-area" class="export-actions-area">
-                <button type="button" id="btn-share-poster" class="btn-primary btn-export-cta hidden">Bagikan Poster</button>
-                <button type="button" id="btn-start-export" class="btn-export-cta"></button>
-              </div>
+              <p class="dialog-note" id="free-note">Versi gratis: 720p, watermark, dan tanpa pilihan bertanda Pro.</p>
             </div>
           </div>
         </div>
@@ -478,6 +444,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     let selectedRatio = '9:16';
     let view = 'video'; // or 'poster'
+    let tab = 'ukuran'; // or 'gaya', 'privasi'
     let mapStyle = 'klasik'; // or 'tiket'
     let photo = null;
     let posterRequest = 0;
@@ -485,7 +452,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     const ratioBtns = modalHost.querySelectorAll('[data-ratio]');
     const viewBtns = modalHost.querySelectorAll('[data-view]');
     const styleBtns = modalHost.querySelectorAll('[data-style]');
-    const tierRadios = modalHost.querySelectorAll('input[name="export-tier"]');
+    const btnFree = modalHost.querySelector('#btn-free-export');
+    const tabBtns = modalHost.querySelectorAll('[data-tab]');
     const btnStart = modalHost.querySelector('#btn-start-export');
     const btnShare = modalHost.querySelector('#btn-share-poster');
     const previewCanvas = modalHost.querySelector('#export-live-preview');
@@ -498,11 +466,10 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     const privateTrip = hideFrequentPlaces(trip, store.getActiveTrip());
 
     // The poster is free, but its route colours and the ticket style come with Pro.
-    const isFree = () =>
-      view === 'poster' ? !paid : modalHost.querySelector('input[name="export-tier"]:checked').value === 'free';
+    const posterLocked = () => view === 'poster' && !paid;
 
-    function readOptions() {
-      const free = isFree();
+    /** `free` gives the version with a watermark, without the Pro choices. The preview shows them all. */
+    function readOptions({ free = posterLocked() } = {}) {
       return {
         trip: modalHost.querySelector('#export-privacy').checked ? privateTrip : trip,
         title: modalHost.querySelector('#export-title').value.trim() || defaultJourneyTitle(trip),
@@ -514,8 +481,9 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         watermark: free,
         licenseKey,
         look: {
-          style: mapStyle,
-          marker: markerSelect.value,
+          style: free ? 'klasik' : mapStyle,
+          marker: free && markerSelect.value === 'photo' ? 'dot' : markerSelect.value,
+          cities: modalHost.querySelector('#export-cities').checked,
           photo,
           history: modalHost.querySelector('#export-history').value,
           colors: free ? 'single' : colorsSelect.value,
@@ -607,40 +575,43 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     }
 
     function syncDialog() {
-      const free = isFree();
+      const locked = posterLocked();
+      const mark = (btns, isOn) =>
+        btns.forEach((btn) => {
+          btn.classList.toggle('active', isOn(btn));
+          btn.setAttribute('aria-pressed', String(isOn(btn)));
+        });
+      if (view === 'poster' && tab === 'ukuran') tab = 'gaya'; // a poster has one size
       modalHost.querySelectorAll('[data-video-only]').forEach((el) => el.classList.toggle('hidden', view === 'poster'));
-      btnShare.classList.toggle('hidden', view === 'video');
-      btnStart.classList.toggle('btn-primary', view === 'video');
-      viewBtns.forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.view === view);
-        btn.setAttribute('aria-pressed', String(btn.dataset.view === view));
-      });
-      if (free) mapStyle = 'klasik';
-      styleBtns.forEach((btn) => {
-        btn.disabled = free && btn.dataset.style !== 'klasik';
-        btn.classList.toggle('active', btn.dataset.style === mapStyle);
-        btn.setAttribute('aria-pressed', String(btn.dataset.style === mapStyle));
-      });
-      colorsSelect.disabled = free;
-      modalHost.querySelector('#export-quality').disabled = free;
-      modalHost.querySelector('#export-fps').disabled = free;
-      markerSelect.querySelector('[value="photo"]').disabled = free;
-      if (free && markerSelect.value === 'photo') markerSelect.value = 'dot';
+      modalHost.querySelectorAll('[data-poster-only]').forEach((el) => el.classList.toggle('hidden', view === 'video'));
+      if (locked) mapStyle = 'klasik';
+      mark(viewBtns, (btn) => btn.dataset.view === view);
+      mark(styleBtns, (btn) => btn.dataset.style === mapStyle);
+      styleBtns.forEach((btn) => (btn.disabled = locked && btn.dataset.style !== 'klasik'));
+      colorsSelect.disabled = locked;
+      syncTabs();
       syncPhotoRow();
-
       syncPayment();
       rebuildPreview();
     }
 
+    function syncTabs() {
+      tabBtns.forEach((btn) => {
+        btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
+        btn.tabIndex = btn.dataset.tab === tab ? 0 : -1;
+      });
+      modalHost.querySelectorAll('[data-panel]').forEach((el) => el.classList.toggle('hidden', el.dataset.panel !== tab));
+    }
+
     function syncPayment() {
-      const free = isFree();
-      const pay = `Bayar ${formatRupiah(EXPORT_PRICE_IDR)} via QRIS`;
-      modalHost.querySelector('#pro-price').textContent = paid ? 'Paid ✓' : formatRupiah(EXPORT_PRICE_IDR);
-      btnStart.disabled = view === 'video' && checkingPayment && !free;
-      if (view === 'poster') btnStart.textContent = 'Unduh PNG Resolusi Tinggi';
-      else if (free) btnStart.textContent = 'Export Preview Gratis (720p + Watermark)';
-      else if (checkingPayment) btnStart.textContent = 'Memeriksa status Pro…';
-      else btnStart.textContent = paid ? 'Export Pro Sekarang (Sudah Dibayar)' : `${pay} & Export`;
+      modalHost.querySelector('#pro-price').textContent = paid ? 'Pro aktif' : formatRupiah(EXPORT_PRICE_IDR);
+      modalHost.querySelector('#pro-note').textContent = paid ? 'File ini sudah dibayar' : 'Sekali bayar untuk file ini';
+      btnFree.classList.toggle('hidden', view === 'poster' || paid);
+      btnStart.disabled = view === 'video' && checkingPayment;
+      if (view === 'poster') btnStart.textContent = 'Unduh PNG';
+      else if (checkingPayment) btnStart.textContent = 'Memeriksa Pro…';
+      else btnStart.textContent = paid ? 'Export video' : 'Bayar QRIS';
+      modalHost.querySelector('#free-note').classList.toggle('hidden', view === 'poster' || paid);
     }
 
     async function checkPayment() {
@@ -671,8 +642,10 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     ratioBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
-        ratioBtns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+        ratioBtns.forEach((b) => {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
         selectedRatio = btn.dataset.ratio || '9:16';
         rebuildPreview();
       });
@@ -690,7 +663,20 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         syncDialog();
       })
     );
-    tierRadios.forEach((r) => r.addEventListener('change', syncDialog));
+    tabBtns.forEach((btn, i) => {
+      btn.addEventListener('click', () => {
+        tab = btn.dataset.tab;
+        syncTabs();
+      });
+      btn.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (!step) return;
+        const open = [...tabBtns].filter((b) => !b.classList.contains('hidden'));
+        const next = open[(open.indexOf(tabBtns[i]) + step + open.length) % open.length];
+        next.click();
+        next.focus();
+      });
+    });
 
     markerSelect.addEventListener('change', () => {
       if (markerSelect.value === 'photo' && !photo) photoInput.click();
@@ -717,6 +703,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     modalHost.querySelector('#export-duration')?.addEventListener('change', rebuildPreview);
     modalHost.querySelector('#export-title')?.addEventListener('change', rebuildPreview);
     modalHost.querySelector('#export-privacy').addEventListener('change', rebuildPreview);
+    modalHost.querySelector('#export-cities').addEventListener('change', rebuildPreview);
     for (const id of ['#export-history', '#export-colors']) {
       modalHost.querySelector(id).addEventListener('change', applyLook);
     }
@@ -751,13 +738,14 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     });
 
     btnShare.addEventListener('click', sharePoster);
+    btnFree.addEventListener('click', () => startVideoRender(readOptions({ free: true })));
     btnStart.addEventListener('click', () => {
       const options = readOptions();
       if (view === 'poster') {
         downloadPoster(options);
         return;
       }
-      if (options.watermark || paid) {
+      if (paid) {
         startVideoRender(options);
         return;
       }

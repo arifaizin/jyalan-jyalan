@@ -12,7 +12,7 @@ import {
   SAMPLE_TRIPS,
   SAMPLE_GOOGLE_TAKEOUT_JSON,
 } from '../src/data/sampleTrips.js';
-import { buildJourney, defaultJourneyTitle, hideFrequentPlaces } from '../src/export/journey.js';
+import { buildJourney, defaultJourneyTitle, findOutings, hideFrequentPlaces } from '../src/export/journey.js';
 
 function assert(condition, message) {
   if (!condition) {
@@ -299,6 +299,29 @@ export async function runParserTests() {
           if (n.m - nodes[i].m > 1) seconds[n.vehicle] += n.t - nodes[i].t;
         });
         assert(seconds.car > seconds.plane, `Drives ${seconds.car} s, flights ${seconds.plane} s`);
+      },
+    },
+    {
+      name: 'findOutings lists round trips away from home and skips errands',
+      fn: async () => {
+        const [home, shop, bangkok, kl] = [[-6.9, 107.6], [-7.0, 107.7], [13.7, 100.7], [3.1, 101.7]];
+        let clock = Date.parse('2026-03-01T00:00:00Z');
+        const go = (a, b, restHours) => {
+          const startTime = new Date(clock).toISOString();
+          const endTime = new Date(clock + 3600000).toISOString();
+          clock += (1 + restHours) * 3600000;
+          return { vehicle: 'car', distanceMeters: 5000, startTime, endTime, waypoints: [a, b].map(([lat, lng]) => ({ lat, lng })) };
+        };
+        const legs = [
+          go(home, shop, 1), go(shop, home, 40),
+          go(home, bangkok, 1), go(bangkok, kl, 60), go(kl, home, 90),
+          go(home, shop, 1), go(shop, home, 40),
+        ];
+        const outings = findOutings(legs);
+        assert(outings.length === 1, `Expected 1 outing, got ${outings.length}`);
+        assert(outings[0].stops.length === 1 && outings[0].stops[0].lat === 3.1, 'A one-hour stopover is not a destination');
+        assert(outings[0].meters === 15000 && outings[0].endMs === Date.parse(legs[4].endTime), 'It covers the way there and back');
+        assert(findOutings(legs.slice(2, 4)).length === 0, 'A one-way trip has no home to count from');
       },
     },
     {

@@ -1,4 +1,5 @@
 import { createBasemap } from '../map/basemap.js';
+import { placeNameAt } from '../map/placeNames.js';
 import { buildJourney } from './journey.js';
 import { getVehicleSvg } from '../map/vehicleIcons.js';
 import { VEHICLE_TYPES } from '../parsers/vehicleClassifier.js';
@@ -8,9 +9,9 @@ import { renderSoundtrack } from './soundtrack.js';
 export const EXPORT_PRICE_IDR = 10000;
 
 export const EXPORT_ASPECT_RATIOS = {
-  '9:16': { id: '9:16', label: '9:16 Reels / TikTok', free: [720, 1280], '1080p': [1080, 1920], '4k': [2160, 3840] },
-  '1:1': { id: '1:1', label: '1:1 Square', free: [720, 720], '1080p': [1080, 1080], '4k': [2160, 2160] },
-  '16:9': { id: '16:9', label: '16:9 Widescreen', free: [1280, 720], '1080p': [1920, 1080], '4k': [3840, 2160] },
+  '9:16': { id: '9:16', label: 'Story', free: [720, 1280], '1080p': [1080, 1920], '4k': [2160, 3840] },
+  '1:1': { id: '1:1', label: 'Feed', free: [720, 720], '1080p': [1080, 1080], '4k': [2160, 2160] },
+  '16:9': { id: '16:9', label: 'YouTube', free: [1280, 720], '1080p': [1920, 1080], '4k': [3840, 2160] },
 };
 
 const VIDEO_BITRATE = { free: 5_000_000, '1080p': 10_000_000, '4k': 32_000_000 };
@@ -67,6 +68,7 @@ export const DEFAULT_LOOK = {
   marker: 'dot', // or 'vehicle', or 'photo' with a square `photo` image
   history: 'fade', // or 'keep'
   colors: 'single', // or 'destinations'
+  cities: true, // names on the poster and the video's last frames. Needs a new renderer too.
 };
 
 function formatKm(meters) {
@@ -98,11 +100,24 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   const w = width / scale;
   const h = height / scale;
   const tall = h > w * 1.2;
+  const cityLines = look.cities ? (tall ? 3 : 1) : 0;
+  overviewArea ??= tall
+    ? { top: 50, bottom: h - 200 - cityLines * 18, side: 30 }
+    : { top: 40, bottom: h - 145 - cityLines * 18, side: 36 };
   const { map: mapTheme, titleFont, ticket } = STYLES[look.style] ?? STYLES.klasik;
   const journey = buildJourney(trip, { durationSec, width: w, height: h, overviewArea });
   const [basemap, icons] = await Promise.all([createBasemap(w, h, scale, mapTheme), loadIcons(), loadFonts()]);
   const colorOf = (p) =>
     look.colors === 'destinations' ? DESTINATION_COLORS[p.group % DESTINATION_COLORS.length] : ORANGE;
+
+  const cities = [];
+  const citiesReady = (async () => {
+    if (!look.cities) return;
+    for (const { group, ...point } of journey.destinations) {
+      const name = await placeNameAt(point);
+      if (name && !cities.some((c) => c.name === name)) cities.push({ name, group });
+    }
+  })();
 
   const trailCanvas = document.createElement('canvas');
   trailCanvas.width = width;
@@ -255,7 +270,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   }
 
   function drawVeils(ctx, overview) {
-    if (!ticket) drawVeil(ctx, h, h - (tall ? 190 : 150) - (tall ? 70 : 20) * overview);
+    if (!ticket) drawVeil(ctx, h, h - (tall ? 190 : 150) - ((tall ? 70 : 20) + cityLines * 18) * overview);
   }
 
   /** Card with two half-round cuts, like a ticket. The cuts sit at `cutX` (top and bottom) or `cutY` (sides). */
@@ -292,7 +307,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   }
 
   /** Large centred title, date range and total distance, stacked above `totalY`. */
-  function drawOverviewText(ctx, alpha, totalY = h - (tall ? 52 : 36)) {
+  function drawOverviewText(ctx, alpha, totalY) {
     ctx.globalAlpha = alpha;
     const range = formatDateRange(journey.startMs, journey.endMs);
     const rangeY = totalY - (tall ? 56 : 40);
@@ -321,13 +336,19 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
 
   /** The video's last seconds: the same text on a card, or on paper. */
   function drawOverview(ctx, alpha) {
+    const cardWidth = Math.min(w, LOGICAL_SHORT_SIDE) - 28;
+    const lines = layOutCities(ctx, cityLines, cardWidth - 50);
+    const extra = lines.length * 18;
     if (ticket) {
-      const cw = Math.min(w, LOGICAL_SHORT_SIDE) - 28;
-      const ch = tall ? 158 : 118;
+      const cw = cardWidth;
+      const ch = (tall ? 158 : 118) + extra;
       ctx.globalAlpha = alpha;
       drawTicket(ctx, { x: (w - cw) / 2, y: h - 24 - ch, width: cw, height: ch });
     }
-    drawOverviewText(ctx, alpha);
+    const totalY = h - (tall ? 52 : 36) - extra;
+    drawOverviewText(ctx, alpha, totalY);
+    ctx.globalAlpha = alpha;
+    drawCities(ctx, lines, totalY + 22);
   }
 
   function drawCompass(ctx, cx, cy) {
@@ -463,8 +484,8 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     return (p) => [w / 2 + (p.x - camera.x) * world, h / 2 + (p.y - camera.y) * world];
   };
 
-  /** Three figures in a row, then the destinations in the colour of their route. */
-  function drawPosterFacts(ctx, places) {
+  /** Three figures in a row. */
+  function drawPosterFacts(ctx, y) {
     const days = Math.max(1, Math.ceil((journey.endMs - journey.startMs) / 86400000));
     const facts = [
       journey.newPlaces ? [String(journey.newPlaces), 'destinasi baru'] : [String(days), 'hari'],
@@ -476,41 +497,50 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       const x = 24 + ((w - 48) / 3) * (i + 0.5);
       ctx.fillStyle = NAVY;
       fitFont(ctx, value, 800, 20, titleFont, (w - 48) / 3 - 10);
-      ctx.fillText(value, x, 590);
+      ctx.fillText(value, x, y);
       ctx.fillStyle = SLATE;
       ctx.font = `500 10px ${BODY_FONT}`;
-      ctx.fillText(label, x, 606);
+      ctx.fillText(label, x, y + 16);
     });
+  }
 
+  /** City names in up to `maxLines` centred lines, in the colour of their route. */
+  function layOutCities(ctx, maxLines, maxWidth) {
     ctx.font = `700 13px ${BODY_FONT}`;
-    ctx.textAlign = 'left';
     const gap = 16;
-    const lines = [{ width: 0, items: [] }];
-    for (const [i, place] of places.entries()) {
-      const width = ctx.measureText(place.name).width;
+    const lines = [];
+    for (const [i, { name, group }] of cities.entries()) {
+      const item = { name, color: look.colors === 'destinations' ? colorOf({ group }) : SLATE };
+      const width = ctx.measureText(name).width;
       let line = lines[lines.length - 1];
-      if (line.items.length && line.width + gap + width > w - 48) {
-        if (lines.length === 3) {
-          line.items.push({ name: `+${places.length - i}`, color: SLATE });
-          line.width += gap + ctx.measureText(`+${places.length - i}`).width;
+      if (!line || line.width + gap + width > maxWidth) {
+        if (lines.length === maxLines) {
+          line.items.push({ name: `+${cities.length - i}`, color: SLATE });
+          line.width += gap + ctx.measureText(`+${cities.length - i}`).width;
           break;
         }
-        line = { width: 0, items: [] };
+        line = { width: -gap, items: [] };
         lines.push(line);
       }
-      line.width += (line.items.length ? gap : 0) + width;
-      line.items.push(place);
+      line.width += gap + width;
+      line.items.push(item);
     }
+    return lines;
+  }
+
+  function drawCities(ctx, lines, y) {
+    ctx.font = `700 13px ${BODY_FONT}`;
+    ctx.textAlign = 'left';
     lines.forEach((line, row) => {
       let x = (w - line.width) / 2;
       line.items.forEach((item, i) => {
         if (i) {
           ctx.fillStyle = '#C9CBD0';
-          ctx.fillText('·', x + gap / 2 - 2, 636 + row * 18);
-          x += gap;
+          ctx.fillText('·', x + 6, y + row * 18);
+          x += 16;
         }
         ctx.fillStyle = item.color;
-        ctx.fillText(item.name, x, 636 + row * 18);
+        ctx.fillText(item.name, x, y + row * 18);
         x += ctx.measureText(item.name).width;
       });
     });
@@ -546,13 +576,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     journey,
     /** Still image of the whole journey. Laid out for 9:16. */
     async drawPoster(ctx) {
-      const places = [];
-      for (const stay of journey.stays) {
-        const { dot } = journey.frameAt(stay.from);
-        const name = await basemap.placeName(dot);
-        const color = look.colors === 'destinations' ? colorOf(dot) : SLATE;
-        if (name && !places.some((p) => p.name === name)) places.push({ name, color });
-      }
+      await citiesReady;
       const { camera } = journey.frameAt(0);
       basemap.setCamera(camera);
       await basemap.ready();
@@ -570,10 +594,13 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
           ctx.fill();
         }
       }
-      if (ticket) drawTicket(ctx, { x: 14, y: 422, width: w - 28, height: 260, cutY: 567 });
+      const lines = layOutCities(ctx, 3, w - 48);
+      const down = (3 - lines.length) * 18; // the block sits lower when there are fewer names
+      if (ticket) drawTicket(ctx, { x: 14, y: 422 + down, width: w - 28, height: 260 - down, cutY: 567 + down });
       else drawVeil(ctx, h, 370);
-      drawOverviewText(ctx, 1, 553);
-      drawPosterFacts(ctx, places);
+      drawOverviewText(ctx, 1, 553 + down);
+      drawPosterFacts(ctx, 590 + down);
+      drawCities(ctx, lines, 636 + down);
       drawCredits(ctx);
       ctx.font = `700 9px ${BODY_FONT}`;
       ctx.fillStyle = SLATE;
@@ -587,8 +614,9 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       basemap.setCamera(journey.frameAt(t).camera);
       draw(ctx, t);
     },
-    /** Waits for every tile first. */
+    /** Waits for every tile and name first. */
     async drawComplete(ctx, t) {
+      await citiesReady;
       basemap.setCamera(journey.frameAt(t).camera);
       await basemap.ready();
       draw(ctx, t);

@@ -30,6 +30,7 @@ const APP_SHELL_ASSETS = [
   './src/map/vehicleIcons.js',
   './src/map/mapCanvas.js',
   './src/map/basemap.js',
+  './src/map/placeNames.js',
   './src/state/tripStore.js',
   './src/ui/timelinePanel.js',
   './src/ui/playbackHud.js',

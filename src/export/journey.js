@@ -146,7 +146,7 @@ function planLegs(trip) {
       };
     })
     .filter((leg) => leg.path.length);
-  if (!legs.length) return { legs, visits: [], home: -1 };
+  if (!legs.length) return { legs, visits: [], home: -1, places: [] };
 
   // Endpoints closer than this count as the same place (500 m in a city, 40 km across a country).
   const box = bounds(
@@ -191,12 +191,46 @@ function planLegs(trip) {
       visit.leftMs = leg.endMs;
     }
   });
-  return { legs, visits, home: findHome(legs, placeOf(legs[0].path[0])) };
+  return { legs, visits, home: findHome(legs, placeOf(legs[0].path[0])), places };
+}
+
+/**
+ * Round trips of at least 60 km from home, oldest first. `stops` are the points where most time was
+ * spent, in travel order.
+ */
+export function findOutings(tripLegs) {
+  const { legs, home, places } = planLegs({ legs: tripLegs });
+  if (home < 0) return [];
+  const outings = [];
+  let outing = null;
+  legs.forEach((leg, i) => {
+    outing ??= { startMs: leg.startMs, meters: 0, away: 0, stops: new Map() };
+    outing.meters += leg.meters;
+    outing.endMs = leg.endMs;
+    if (leg.to !== home) {
+      const at = leg.path[leg.path.length - 1];
+      const stop = outing.stops.get(leg.to) || { lat: at.lat, lng: at.lng, ms: 0, away: haversineMeters(places[home], at) };
+      stop.ms += Math.max(0, (legs[i + 1]?.startMs ?? leg.endMs) - leg.endMs) || 0;
+      outing.stops.set(leg.to, stop);
+      outing.away = Math.max(outing.away, stop.away);
+    }
+    if (leg.to === home || i === legs.length - 1) {
+      outings.push(outing);
+      outing = null;
+    }
+  });
+  return outings
+    .filter((o) => o.away >= 60000)
+    .map(({ stops, ...o }) => {
+      const all = [...stops.values()].filter((s) => s.away > o.away * 0.4); // not the airport near home
+      const longest = [...all].sort((a, b) => b.ms - a.ms).filter((s, i) => i === 0 || s.ms >= 3 * HOUR_MS);
+      return { ...o, stops: all.filter((s) => longest.slice(0, 4).includes(s)) };
+    });
 }
 
 /**
  * Where a round trip starts and ends, or else the place that holds most of the time between legs.
- * A one-way trip has no home (-1).
+ * A one-way trip has no home (-1), and a place reached only once is not one.
  */
 function findHome(legs, start) {
   if (legs[legs.length - 1].to === start) return start;
@@ -207,7 +241,9 @@ function findHome(legs, start) {
     timeAt.set(legs[i].to, (timeAt.get(legs[i].to) || 0) + time);
     total += time;
   }
-  return [...timeAt.keys()].find((place) => timeAt.get(place) > total / 2) ?? -1;
+  return [...timeAt.keys()].find(
+    (place) => timeAt.get(place) > total / 2 && legs.filter((l) => l.to === place).length > 1
+  ) ?? -1;
 }
 
 /** Numbers the outings: from leaving home, past at least one stay, until back home. Returns how many. */
@@ -548,6 +584,11 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
       .sort((a, b) => b.meters - a.meters)
       .slice(0, 12),
     stays,
+    /** Where each stay is, for looking up its name. */
+    destinations: stays.map((stay) => {
+      const { x, y, group } = positionAt(stay.from);
+      return { lng: x * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI, group };
+    }),
     frameAt(t) {
       const travelT = clamp(t, tStart, tEnd);
       const dot = positionAt(travelT);

@@ -1,4 +1,11 @@
-import { escapeHtml, formatDistance } from './playbackHud.js';
+import { findOutings } from '../export/journey.js';
+import { placeNameAt } from '../map/placeNames.js';
+import { escapeHtml } from './playbackHud.js';
+
+const FAR_METERS = 150000; // nearer trips are often routine, so they wait behind "show all"
+const ROWS_AT_FIRST = 6;
+
+const formatKm = (meters) => `${Math.round(meters / 1000).toLocaleString('id-ID')} km`;
 
 function getAllLegs(trips) {
   const legs = [];
@@ -36,49 +43,6 @@ function formatDateInput(ms) {
 
 function sumDistance(legs) {
   return legs.reduce((acc, l) => acc + (l.distanceMeters || 0), 0);
-}
-
-function buildMiniRouteSvg(legs, strokeColor = '#34d399', bgTint = 'rgba(52,211,153,0.12)') {
-  const pts = [];
-  for (const leg of legs || []) {
-    const wps = leg.waypoints || [];
-    if (wps.length >= 2) {
-      pts.push(wps[0]);
-      if (wps.length > 2) pts.push(wps[Math.floor(wps.length / 2)]);
-      pts.push(wps[wps.length - 1]);
-    }
-  }
-  if (pts.length < 2) {
-    return `<div class="story-thumb" style="background:${bgTint}"><svg viewBox="0 0 64 52" width="56" height="46"><circle cx="32" cy="26" r="5" fill="${strokeColor}"/></svg></div>`;
-  }
-
-  let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-  for (const p of pts) {
-    if (p.lat < minLat) minLat = p.lat;
-    if (p.lat > maxLat) maxLat = p.lat;
-    if (p.lng < minLng) minLng = p.lng;
-    if (p.lng > maxLng) maxLng = p.lng;
-  }
-  const latSpan = Math.max(0.005, maxLat - minLat);
-  const lngSpan = Math.max(0.005, maxLng - minLng);
-  const pad = 8;
-  const w = 64 - pad * 2;
-  const h = 52 - pad * 2;
-
-  const poly = pts
-    .slice(0, 80)
-    .map((p) => {
-      const x = pad + ((p.lng - minLng) / lngSpan) * w;
-      const y = pad + (1 - (p.lat - minLat) / latSpan) * h;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-
-  return `<div class="story-thumb" style="background:${bgTint}">
-    <svg viewBox="0 0 64 52" width="56" height="46" aria-hidden="true">
-      <polyline points="${poly}" fill="none" stroke="${strokeColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>
-  </div>`;
 }
 
 function computeFileSummary(allLegs) {
@@ -124,13 +88,12 @@ function buildYearStories(allLegs, year) {
   // 1. Year Recap
   const recap = {
     id: `recap-${year}`,
-    title: year === 'all' ? 'Semua tahun' : `Setahun penuh ${year}`,
+    title: year === 'all' ? 'Semua tahun' : 'Setahun penuh',
+    videoTitle: year === 'all' ? 'Semua Jalan-Jalanku' : undefined,
     subtitle: `${formatShortDate(firstMs)} – ${formatShortDate(lastMs)}`,
     distanceMeters: sumDistance(yearLegs),
     legs: yearLegs,
     filter: { year: String(year), startDate: '', endDate: '', eventLegId: 'all' },
-    color: '#10b981',
-    bgTint: 'rgba(16, 185, 129, 0.14)',
   };
 
   // 2. Trip Highlights (cluster separated by > 36h gaps, pick highest distance cluster)
@@ -162,7 +125,7 @@ function buildYearStories(allLegs, year) {
   const tripHighlight = {
     id: `trip-${year}`,
     title: 'Perjalanan terjauh',
-    videoTitle: `Perjalanan Terjauh ${year}`,
+    videoTitle: year === 'all' ? 'Perjalanan Terjauhku' : `Perjalanan Terjauh ${year}`,
     subtitle: `${formatShortDate(cStart)} – ${formatShortDate(cEnd)}`,
     distanceMeters: bestClusterDist,
     legs: bestCluster,
@@ -172,8 +135,6 @@ function buildYearStories(allLegs, year) {
       endDate: formatDateInput(cEnd),
       eventLegId: 'all',
     },
-    color: '#f59e0b',
-    bgTint: 'rgba(245, 158, 11, 0.14)',
   };
 
   // 3. Top Month
@@ -208,8 +169,6 @@ function buildYearStories(allLegs, year) {
           endDate: formatDateInput(new Date(topM.y, topM.m + 1, 0).getTime()),
           eventLegId: 'all',
         },
-        color: '#6366f1',
-        bgTint: 'rgba(99, 102, 241, 0.15)',
       }
     : null;
 
@@ -236,7 +195,7 @@ function buildYearStories(allLegs, year) {
     ? {
         id: `day-${year}`,
         title: 'Hari terjauh',
-        videoTitle: `Hari Terjauh ${year}`,
+        videoTitle: year === 'all' ? 'Hari Terjauhku' : `Hari Terjauh ${year}`,
         subtitle: new Date(`${bestDayKey}T00:00:00`).toLocaleDateString('id-ID', {
           day: 'numeric',
           month: 'short',
@@ -250,8 +209,6 @@ function buildYearStories(allLegs, year) {
           endDate: bestDayKey,
           eventLegId: 'all',
         },
-        color: '#ff7f45',
-        bgTint: 'rgba(255, 127, 69, 0.14)',
       }
     : null;
 
@@ -299,7 +256,7 @@ export function createStoryPickerModal({ modalHost }) {
             <h3 style="color:#f87171;">Gagal Memproses File</h3>
             <p class="story-progress-stage">${escapeHtml(message)}</p>
             <div style="margin-top:16px; display:flex; gap:8px; justify-content:center;">
-              <button type="button" id="story-err-close" class="btn btn-primary">Tutup</button>
+              <button type="button" id="story-err-close" class="dialog-cta">Tutup</button>
             </div>
           </div>
         </div>
@@ -316,203 +273,182 @@ export function createStoryPickerModal({ modalHost }) {
     const allLegs = getAllLegs(trips);
     const summary = computeFileSummary(allLegs);
     const availableYears = summary.years.length ? summary.years : [new Date().getFullYear()];
-    let selectedYear = availableYears[0];
-    let selectedStoryId = `recap-${selectedYear}`;
+    let selectedYear = availableYears[0]; // or 'all'
+    let showAllOutings = false;
     let showCustomDates = false;
-    let customStart = '';
-    let customEnd = '';
+    const outingsByYear = new Map();
 
-    const rangeLabel =
-      summary.minMs && summary.maxMs
-        ? `${new Date(summary.minMs).toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })} – ${new Date(summary.maxMs).toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })}`
-        : '';
+    const now = new Date();
+    const today = `-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const onThisDayLegs = allLegs.filter((l) => String(l.startTime || '').slice(4, 10) === today);
 
-    const today = new Date();
-    const todayMMDD = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const onThisDayLegs = allLegs.filter((l) => String(l.startTime || '').slice(5, 10) === todayMMDD);
+    const confirm = (filter) => {
+      close();
+      onConfirm?.({ year: 'all', startDate: '', endDate: '', eventLegId: 'all', ...filter });
+    };
+
+    /** Newest first, each with the names of its stops once the map has told them. */
+    function outingsOf(year) {
+      if (year === 'all') return [];
+      if (!outingsByYear.has(year)) {
+        const legs = allLegs.filter((l) => new Date(l.startTime || l.endTime).getFullYear() === year);
+        const outings = legs.length ? findOutings(legs).reverse() : [];
+        outings.forEach((o) => (o.names = []));
+        outingsByYear.set(year, outings);
+      }
+      return outingsByYear.get(year);
+    }
+
+    const isOpen = () => Boolean(modalHost.querySelector('#story-picker'));
+
+    async function nameOutings(outings) {
+      for (const outing of outings) {
+        for (const stop of outing.stops) {
+          const name = await placeNameAt(stop);
+          if (!isOpen()) return;
+          if (!name || outing.names.includes(name)) continue;
+          outing.names.push(name);
+          const el = modalHost.querySelector(`[data-outing-name="${outing.startMs}"]`);
+          if (el) el.textContent = outing.names.join(', ');
+        }
+      }
+    }
 
     function render() {
       const stories = buildYearStories(allLegs, selectedYear);
-      if (!stories.some((s) => s.id === selectedStoryId) && stories.length) {
-        selectedStoryId = stories[0].id;
-      }
-      const activeStory = stories.find((s) => s.id === selectedStoryId) || stories[0];
+      const recap = stories[0];
+      const outings = outingsOf(selectedYear);
+      const far = outings.filter((o) => o.away >= FAR_METERS);
+      const shown = showAllOutings ? outings : (far.length ? far : outings).slice(0, ROWS_AT_FIRST);
+      // Without a list, the longest trip is the next best thing.
+      const others = stories.slice(outings.length ? 2 : 1);
 
-      const primaryYears = availableYears.slice(0, 3);
+      const yearBtn = (year, label) =>
+        `<button type="button" class="story-year-tab ${selectedYear === year ? 'active' : ''}" data-story-year="${year}" aria-pressed="${selectedYear === year}">${label}</button>`;
       const extraYears = availableYears.slice(3);
 
-      const yearTabsHtml = [
-        ...primaryYears.map(
-          (y) => `<button type="button" class="story-year-tab ${Number(selectedYear) === y ? 'active' : ''}" data-story-year="${y}">${y}</button>`
-        ),
-        extraYears.length
-          ? `<select class="story-year-more" id="story-more-years" aria-label="Tahun lainnya">
-              <option value="">Lainnya ▼</option>
-              ${extraYears.map((y) => `<option value="${y}" ${Number(selectedYear) === y ? 'selected' : ''}>${y}</option>`).join('')}
-            </select>`
-          : '',
-      ].join('');
-
-      const storyCardsHtml = stories
-        .map(
-          (st) => `
-          <button type="button" class="story-card ${st.id === selectedStoryId ? 'selected' : ''}" data-story-id="${st.id}">
-            ${buildMiniRouteSvg(st.legs, st.color, st.bgTint)}
-            <div class="story-card-meta">
-              <strong>${escapeHtml(st.title)}</strong>
-              <span>${escapeHtml(st.subtitle)}</span>
-              <small>${formatDistance(st.distanceMeters)} &bull; ${st.legs.length} perjalanan</small>
-            </div>
-            ${st.id === selectedStoryId ? '<span class="story-check" aria-hidden="true">✓</span>' : ''}
-          </button>`
-        )
-        .join('');
+      const outingHtml = ({ startMs, endMs, meters, names }) => {
+        const [start, end] = [new Date(startMs), new Date(endMs)];
+        const days = Math.round((new Date(endMs).setHours(0, 0, 0, 0) - new Date(startMs).setHours(0, 0, 0, 0)) / 86400000) + 1;
+        const range = customTitle(formatDateInput(startMs), formatDateInput(endMs)).replace('Jalan-Jalan ', '');
+        return `
+          <li>
+            <button type="button" class="story-outing" data-outing="${startMs}">
+              <span class="story-outing-date" aria-hidden="true"><small>${start.toLocaleDateString('id-ID', { month: 'short' })}</small>${start.getDate()}</span>
+              <span class="story-outing-text">
+                <strong data-outing-name="${startMs}">${escapeHtml(names.join(', ') || range)}</strong>
+                <small>${days === 1 ? end.toLocaleDateString('id-ID', { weekday: 'long' }) : `${days} hari`}, ${formatKm(meters)}</small>
+              </span>
+              <span class="story-outing-go">Buat</span>
+            </button>
+          </li>`;
+      };
 
       modalHost.innerHTML = `
         <div class="modal-backdrop" id="story-backdrop">
-          <div class="modal-card story-modal-card story-picker-wide" role="dialog" aria-modal="true" aria-label="Pilih perjalanan">
-            <div class="story-head-row">
+          <div class="modal-card story-modal-card" id="story-picker" role="dialog" aria-modal="true" aria-label="Pilih perjalanan">
+            <div class="dialog-head">
               <h3>Mau kenang yang mana?</h3>
-              <button type="button" class="icon-btn" id="btn-story-close" aria-label="Tutup">✕</button>
+              <button type="button" class="dialog-link" id="btn-story-change-file" title="${escapeHtml(fileName || '')}">Ganti file</button>
+              <button type="button" class="dialog-close" id="btn-story-close" aria-label="Tutup">✕</button>
             </div>
 
-            <div class="story-year-tabs">${yearTabsHtml}</div>
+            <div class="story-year-tabs">
+              ${availableYears.slice(0, 3).map((y) => yearBtn(y, y)).join('')}
+              ${availableYears.length > 1 ? yearBtn('all', 'Semua tahun') : ''}
+              ${
+                extraYears.length
+                  ? `<select class="story-year-more ${extraYears.includes(selectedYear) ? 'active' : ''}" id="story-more-years" aria-label="Tahun lainnya">
+                      <option value="">Lainnya</option>
+                      ${extraYears.map((y) => `<option value="${y}" ${selectedYear === y ? 'selected' : ''}>${y}</option>`).join('')}
+                    </select>`
+                  : ''
+              }
+            </div>
 
-            <div class="story-grid">${storyCardsHtml}</div>
+            <div class="story-recap">
+              <div>
+                <small>${escapeHtml(recap?.title || 'Setahun penuh')}, ${escapeHtml(selectedYear === 'all' ? availableYears.at(-1) + '–' + availableYears[0] : recap?.subtitle || '')}</small>
+                <strong>${formatKm(recap?.distanceMeters || 0)}</strong>
+                <small>${(recap?.legs.length || 0).toLocaleString('id-ID')} ruas${outings.length ? `, ${outings.length} perjalanan keluar kota` : ''}</small>
+              </div>
+              <button type="button" class="dialog-cta story-open-btn" id="btn-story-open-studio">Jadikan video</button>
+            </div>
 
-            <button type="button" class="btn btn-xs btn-ghost" id="btn-toggle-custom-dates" aria-expanded="${showCustomDates}">
-              Pilih tanggal sendiri
-            </button>
-
+            ${shown.length ? `<ul class="story-outings">${shown.map(outingHtml).join('')}</ul>` : ''}
             ${
-              showCustomDates
-                ? `<div class="story-custom-dates">
-                    <label>Dari <input type="date" id="story-start-date" class="filter-date" value="${escapeHtml(customStart)}" /></label>
-                    <label>Sampai <input type="date" id="story-end-date" class="filter-date" value="${escapeHtml(customEnd)}" /></label>
-                  </div>`
+              shown.length < outings.length
+                ? `<button type="button" class="dialog-link story-show-all" id="btn-story-show-all">Tampilkan semua ${outings.length} perjalanan</button>`
                 : ''
             }
 
-            <p class="story-summary-line">
-              ${activeStory ? `${activeStory.legs.length} perjalanan, sekitar ${formatDistance(activeStory.distanceMeters)}` : ''}
-            </p>
-
-            <div class="story-bottom-section">
-              <span class="story-subhead">Atau kenang yang lain</span>
-              <div class="story-special-grid">
-                <button type="button" class="story-special-card story-special-dark" id="btn-story-on-this-day" ${onThisDayLegs.length ? '' : 'disabled'}>
-                  <div>
-                    <strong>Hari ini, dulu</strong>
-                    <span>${today.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} &bull; ${onThisDayLegs.length} perjalanan</span>
-                  </div>
-                  <span>&#8599;</span>
-                </button>
-                <button type="button" class="story-special-card story-special-warm" id="btn-story-life-in-motion">
-                  <div>
-                    <strong>Semua tahun</strong>
-                    <span>${escapeHtml(rangeLabel)} &bull; ${summary.uniqueDays.toLocaleString('id-ID')} hari</span>
-                  </div>
-                  <span>&#8599;</span>
-                </button>
-              </div>
+            <div class="story-others">
+              ${others
+                .map(
+                  (st) => `<button type="button" class="dialog-chip" data-story-id="${st.id}"><strong>${escapeHtml(st.title)}</strong> ${escapeHtml(st.subtitle)}</button>`
+                )
+                .join('')}
+              ${onThisDayLegs.length ? '<button type="button" class="dialog-chip" id="btn-story-on-this-day"><strong>Hari ini, dulu</strong></button>' : ''}
             </div>
 
-            <div class="story-footer">
-              <button type="button" class="btn btn-primary story-open-btn" id="btn-story-open-studio">
-                Lihat Preview &rarr;
-              </button>
+            <div class="story-foot">
+              <span>Tidak ada di daftar?</span>
+              <button type="button" class="dialog-link" id="btn-toggle-custom-dates" aria-expanded="${showCustomDates}">Pilih tanggal sendiri</button>
             </div>
-
-            <div class="story-file-pill">
-              <span class="story-file-dot"></span>
-              <div class="story-file-info">
-                <strong>${escapeHtml(fileName || 'Timeline Google Location.json')}</strong>
-                <span>${Number(stats?.totalPoints || allLegs.length).toLocaleString('id-ID')} titik &bull; ${escapeHtml(rangeLabel)}</span>
-              </div>
-              <button type="button" class="btn btn-xs btn-ghost" id="btn-story-change-file">Ganti File</button>
-            </div>
+            <form class="story-custom-dates ${showCustomDates ? '' : 'hidden'}" id="story-custom-dates">
+              <label>Dari <input type="date" id="story-start-date" /></label>
+              <label>Sampai <input type="date" id="story-end-date" /></label>
+              <button type="submit" class="dialog-cta">Buat</button>
+            </form>
           </div>
         </div>
       `;
 
-      modalHost.querySelector('#btn-story-close')?.addEventListener('click', close);
-      modalHost.querySelector('#btn-story-change-file')?.addEventListener('click', () => {
+      const on = (selector, handler) =>
+        modalHost.querySelectorAll(selector).forEach((el) => el.addEventListener('click', () => handler(el)));
+      const pickYear = (year) => {
+        selectedYear = year;
+        showAllOutings = false;
+        render();
+      };
+      on('#btn-story-close', close);
+      on('#btn-story-change-file', () => {
         close();
         onChangeFile?.();
       });
-      modalHost.querySelector('#btn-toggle-custom-dates')?.addEventListener('click', () => {
-        showCustomDates = !showCustomDates;
+      on('[data-story-year]', (btn) => pickYear(btn.dataset.storyYear === 'all' ? 'all' : Number(btn.dataset.storyYear)));
+      modalHost.querySelector('#story-more-years')?.addEventListener('change', (e) => {
+        if (e.target.value) pickYear(Number(e.target.value));
+      });
+      on('#btn-story-open-studio', () => recap && confirm({ ...recap.filter, title: recap.videoTitle }));
+      on('[data-outing]', (btn) => {
+        const { startMs, endMs, names } = outings.find((o) => o.startMs === Number(btn.dataset.outing));
+        const [startDate, endDate] = [formatDateInput(startMs), formatDateInput(endMs)];
+        const title = names.length ? `Jalan-Jalan ${names.join(', ')}` : customTitle(startDate, endDate);
+        confirm({ startDate, endDate, title });
+      });
+      on('#btn-story-show-all', () => {
+        showAllOutings = true;
         render();
       });
-      modalHost.querySelectorAll('[data-story-year]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          selectedYear = Number(btn.dataset.storyYear);
-          selectedStoryId = `recap-${selectedYear}`;
-          render();
-        });
+      on('[data-story-id]', (btn) => {
+        const story = stories.find((st) => st.id === btn.dataset.storyId);
+        confirm({ ...story.filter, title: story.videoTitle });
       });
-      modalHost.querySelector('#story-more-years')?.addEventListener('change', (e) => {
-        if (e.target.value) {
-          selectedYear = Number(e.target.value);
-          selectedStoryId = `recap-${selectedYear}`;
-          render();
-        }
+      on('#btn-story-on-this-day', () => confirm({ eventLegId: onThisDayLegs[0].id, title: 'Hari Ini, Dulu' }));
+      on('#btn-toggle-custom-dates', (btn) => {
+        showCustomDates = !showCustomDates;
+        btn.setAttribute('aria-expanded', String(showCustomDates));
+        modalHost.querySelector('#story-custom-dates').classList.toggle('hidden', !showCustomDates);
       });
-      modalHost.querySelector('#story-start-date')?.addEventListener('change', (e) => {
-        customStart = e.target.value;
-      });
-      modalHost.querySelector('#story-end-date')?.addEventListener('change', (e) => {
-        customEnd = e.target.value;
-      });
-      modalHost.querySelectorAll('[data-story-id]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          selectedStoryId = btn.dataset.storyId;
-          render();
-        });
-        btn.addEventListener('dblclick', () => {
-          const st = stories.find((s) => s.id === btn.dataset.storyId);
-          if (st) {
-            close();
-            onConfirm?.({ ...st.filter, title: st.videoTitle });
-          }
-        });
+      modalHost.querySelector('#story-custom-dates').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const startDate = modalHost.querySelector('#story-start-date').value;
+        const endDate = modalHost.querySelector('#story-end-date').value;
+        if (startDate || endDate) confirm({ startDate, endDate, title: customTitle(startDate, endDate) });
       });
 
-      modalHost.querySelector('#btn-story-on-this-day')?.addEventListener('click', () => {
-        if (!onThisDayLegs.length) return;
-        close();
-        onConfirm?.(
-          { year: 'all', startDate: '', endDate: '', eventLegId: onThisDayLegs[0].id, title: 'Hari Ini, Dulu' }
-        );
-      });
-
-      modalHost.querySelector('#btn-story-life-in-motion')?.addEventListener('click', () => {
-        close();
-        onConfirm?.(
-          { year: 'all', startDate: '', endDate: '', eventLegId: 'all', title: 'Semua Jalan-Jalanku' }
-        );
-      });
-
-      modalHost.querySelector('#btn-story-open-studio')?.addEventListener('click', () => {
-        if (showCustomDates && (customStart || customEnd)) {
-          close();
-          onConfirm?.(
-            {
-              year: 'all',
-              startDate: customStart,
-              endDate: customEnd,
-              eventLegId: 'all',
-              title: customTitle(customStart, customEnd),
-            }
-          );
-          return;
-        }
-        const st = stories.find((s) => s.id === selectedStoryId) || stories[0];
-        if (st) {
-          close();
-          onConfirm?.({ ...st.filter, title: st.videoTitle });
-        }
-      });
+      nameOutings(shown);
     }
 
     modalHost.classList.remove('hidden');
