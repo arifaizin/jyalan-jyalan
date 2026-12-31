@@ -351,6 +351,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
               <div class="choice-row" role="group" aria-label="Gaya peta">
                 <button type="button" class="choice" data-style="klasik" aria-pressed="true"><strong>Klasik</strong><small>Peta putih, bersih</small></button>
                 <button type="button" class="choice" data-style="tiket" aria-pressed="false"><strong>Tiket (Pro)</strong><small>Peta biru, info di tiket</small></button>
+                <button type="button" class="choice" data-style="satelit" aria-pressed="false"><strong>Satelit (Pro)</strong><small>Citra bumi, garis menyala</small></button>
               </div>
               <div class="dialog-fields">
                 <label class="dialog-field" data-video-only>
@@ -445,7 +446,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     let selectedRatio = '9:16';
     let view = 'video'; // or 'poster'
     let tab = 'ukuran'; // or 'gaya', 'privasi'
-    let mapStyle = 'klasik'; // or 'tiket'
+    let mapStyle = 'klasik'; // or 'tiket', 'satelit'
     let photo = null;
     let posterRequest = 0;
     let posterFile = null; // made with the preview: sharing must start right after the tap

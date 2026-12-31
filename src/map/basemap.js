@@ -6,7 +6,12 @@ const THEMES = {
   light: { style: 'positron', land: '#FFFFFF', water: '#DCDCDC', waterText: '#B4B4B4', text: '#6B6B6B' },
   periwinkle: { style: 'positron', land: '#FBF8EE', water: '#C3CEFB', waterText: '#7F8FD0', text: '#4A5583', road: '#E9E1CB' },
   dark: { style: 'dark', land: '#0E1729', water: '#070B14', waterText: '#3B4A66', text: '#8A9BB8', road: '#24324F' },
+  // Imagery from space with only the place names on top.
+  satellite: { style: 'dark', text: '#FFFFFF', waterText: '#CFE4FF', halo: 'rgba(5, 10, 24, 0.85)' },
 };
+// The 2016 mosaic is CC BY 4.0. EOX's later years do not allow commercial use.
+const SATELLITE_TILES = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg';
+const SATELLITE_CREDIT = 'Sentinel-2 cloudless s2maps.eu by EOX (Copernicus 2016), CC BY 4.0';
 const LOAD_TIMEOUT_MS = 10000;
 const TILE_TIMEOUT_MS = 6000;
 const HIDDEN_LAYERS = /^(park|landuse_|landcover_|highway-shield|road_shield)/;
@@ -44,7 +49,15 @@ async function loadStyle(theme, detail) {
     else if (layer.type === 'symbol') {
       const color = layer.id.startsWith('water_name') ? colors.waterText : colors.text;
       layer.paint = { ...layer.paint, 'text-color': color };
+      if (colors.halo) Object.assign(layer.paint, { 'text-halo-color': colors.halo, 'text-halo-width': 1.2 });
     }
+  }
+  if (theme === 'satellite') {
+    style.sources.satellite = { type: 'raster', tiles: [SATELLITE_TILES], tileSize: 512, maxzoom: 14 };
+    style.layers = [
+      { id: 'satellite', type: 'raster', source: 'satellite', paint: { 'raster-fade-duration': 0 } },
+      ...style.layers.filter((l) => l.type === 'symbol'),
+    ];
   }
   return style;
 }
@@ -106,6 +119,7 @@ export async function createVectorBasemap(
 
   const basemap = {
     attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+    imageryCredit: theme === 'satellite' ? SATELLITE_CREDIT : '',
     canvas: map.getCanvas(),
     setCamera(camera) {
       const next = `${camera.x},${camera.y},${camera.zoom}`;

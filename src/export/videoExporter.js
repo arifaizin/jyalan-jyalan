@@ -15,6 +15,7 @@ export const EXPORT_ASPECT_RATIOS = {
 };
 
 const VIDEO_BITRATE = { free: 5_000_000, '1080p': 10_000_000, '4k': 32_000_000 };
+const SITE = 'jyalan-jyalan.netlify.app';
 const LOGICAL_SHORT_SIDE = 400;
 const TRAIL_BANDS = 24;
 // Frames are read back for encoding anyway, and drawing them on the GPU crashed Chrome on Intel.
@@ -29,6 +30,7 @@ const BODY_FONT = 'Karla, system-ui, sans-serif';
 const STYLES = {
   klasik: { map: 'light', titleFont: '"Bricolage Grotesque", system-ui, sans-serif', ticket: false },
   tiket: { map: 'periwinkle', titleFont: '"Plus Jakarta Sans", system-ui, sans-serif', ticket: true },
+  satelit: { map: 'satellite', titleFont: '"Plus Jakarta Sans", system-ui, sans-serif', ticket: true, glow: true },
 };
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -64,7 +66,7 @@ function loadIcons() {
 
 /** How the journey is drawn. Can change while the preview plays. */
 export const DEFAULT_LOOK = {
-  style: 'klasik', // or 'tiket' (Pro). Needs a new renderer, unlike the rest.
+  style: 'klasik', // or 'tiket' or 'satelit' (Pro). Needs a new renderer, unlike the rest.
   marker: 'dot', // or 'vehicle', or 'photo' with a square `photo` image
   history: 'fade', // or 'keep'
   colors: 'single', // or 'destinations'
@@ -104,7 +106,7 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   overviewArea ??= tall
     ? { top: 50, bottom: h - 200 - cityLines * 18, side: 30 }
     : { top: 40, bottom: h - 145 - cityLines * 18, side: 36 };
-  const { map: mapTheme, titleFont, ticket } = STYLES[look.style] ?? STYLES.klasik;
+  const { map: mapTheme, titleFont, ticket, glow } = STYLES[look.style] ?? STYLES.klasik;
   const journey = buildJourney(trip, { durationSec, width: w, height: h, overviewArea });
   const [basemap, icons] = await Promise.all([createBasemap(w, h, scale, mapTheme), loadIcons(), loadFonts()]);
   const colorOf = (p) =>
@@ -123,6 +125,10 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   trailCanvas.width = width;
   trailCanvas.height = height;
   const trailCtx = trailCanvas.getContext('2d', CPU_CANVAS);
+  const bloomCanvas = document.createElement('canvas');
+  bloomCanvas.width = Math.ceil(w / 4);
+  bloomCanvas.height = Math.ceil(h / 4);
+  const bloomCtx = bloomCanvas.getContext('2d', CPU_CANVAS);
 
   function strokePath(ctx, points, toScreen) {
     ctx.beginPath();
@@ -132,6 +138,29 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       else ctx.lineTo(x, y);
     });
     ctx.stroke();
+  }
+
+  /** The bright middle of a neon line. */
+  function strokeCore(ctx, points, toScreen) {
+    if (!glow) return;
+    const { lineWidth, strokeStyle } = ctx;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.lineWidth = lineWidth * 0.35;
+    strokePath(ctx, points, toScreen);
+    Object.assign(ctx, { lineWidth, strokeStyle });
+  }
+
+  /** Wide faint strokes under a line. Canvas shadows look alike but made the export 3x slower. */
+  function strokeHalo(ctx, points, toScreen, alpha) {
+    if (!glow) return;
+    const { lineWidth } = ctx;
+    for (const [width, strength] of [[16, 0.18], [9, 0.38]]) {
+      ctx.lineWidth = width;
+      ctx.globalAlpha = alpha * strength;
+      strokePath(ctx, points, toScreen);
+    }
+    ctx.lineWidth = lineWidth;
+    ctx.globalAlpha = alpha;
   }
 
   /** The whole track up to `now`, one stroke per colour. */
@@ -146,10 +175,22 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       let end = start + 1;
       while (end < nodes.length - 1 && nodes[end + 1].t <= now && colorOf(nodes[end + 1]) === color) end += 1;
       ctx.strokeStyle = color;
+      strokeHalo(ctx, nodes.slice(start, end + 1), toScreen, alpha);
       strokePath(ctx, nodes.slice(start, end + 1), toScreen);
+      strokeCore(ctx, nodes.slice(start, end + 1), toScreen);
       start = end;
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** The trail shrunk and stretched back is a soft light around it that fades with it. */
+  function drawBloom(ctx) {
+    bloomCtx.clearRect(0, 0, bloomCanvas.width, bloomCanvas.height);
+    bloomCtx.drawImage(trailCanvas, 0, 0, bloomCanvas.width, bloomCanvas.height);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(bloomCanvas, 0, 0, w, h);
+    ctx.drawImage(bloomCanvas, 0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   function drawTrail(ctx, trail, now, toScreen, alpha) {
@@ -197,9 +238,11 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       trailCtx.globalCompositeOperation = 'source-over';
       trailCtx.globalAlpha = opacity;
       strokePath(trailCtx, run, toScreen);
+      strokeCore(trailCtx, run, toScreen);
       start = end;
     }
     ctx.globalAlpha = alpha;
+    if (glow) drawBloom(ctx);
     ctx.drawImage(trailCanvas, 0, 0, w, h);
     ctx.globalAlpha = 1;
   }
@@ -466,15 +509,18 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
 
   function drawCredits(ctx) {
     ctx.font = `500 8px ${BODY_FONT}`;
-    ctx.fillStyle = SLATE;
+    // Over imagery the credits need to be light.
+    const dark = Boolean(basemap.imageryCredit);
+    ctx.fillStyle = dark ? '#FFFFFF' : SLATE;
     ctx.textAlign = 'right';
     ctx.fillText(basemap.attribution, w - 12, h - 10);
+    if (dark) ctx.fillText(basemap.imageryCredit, w - 12, h - 19);
     ctx.textAlign = 'left';
     if (watermark) {
-      ctx.font = `800 22px ${titleFont}`;
-      ctx.fillStyle = 'rgba(20, 33, 61, 0.32)';
+      fitFont(ctx, SITE, 800, 22, titleFont, w - 48);
+      ctx.fillStyle = dark ? 'rgba(255, 255, 255, 0.55)' : 'rgba(20, 33, 61, 0.32)';
       ctx.textAlign = 'center';
-      ctx.fillText('Jyalan-Jyalan • Preview', w / 2, h * 0.7);
+      ctx.fillText(SITE, w / 2, h * 0.7);
       ctx.textAlign = 'left';
     }
   }
@@ -603,8 +649,8 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       drawCities(ctx, lines, 636 + down);
       drawCredits(ctx);
       ctx.font = `700 9px ${BODY_FONT}`;
-      ctx.fillStyle = SLATE;
-      ctx.fillText('jyalan-jyalan.netlify.app', 12, h - 10);
+      ctx.fillStyle = basemap.imageryCredit ? '#FFFFFF' : SLATE;
+      ctx.fillText(SITE, 12, h - 10);
     },
     setLook(next) {
       look = next;
