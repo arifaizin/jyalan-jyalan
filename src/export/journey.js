@@ -11,12 +11,12 @@ const DAY_MS = 24 * HOUR_MS;
 const HIDE_CELL_DEG = 0.02;
 const HIDE_RADIUS_M = 2500; // reaches past the corner of a cell, 1.6 km from its middle
 const STAY_SHARE = 0.65; // most of the travel time that new destinations may take together
-const STAY_MIN_SEC = 0.8; // shorter than this and the zoom-in has no time to land
+const STAY_MIN_SEC = 1.3; // shorter than this and the zoom-in has no time to land
 const STAY_AVERAGE_SEC = 2; // sets how many destinations fit, and leaves time to move around in them
 const STAY_LEG_MAX_SEC = 4; // most a stay may grow for each trip around the destination
 const STAY_STEP_M = 25; // detail kept around a destination
 const STAY_CLOSER = 1.4; // zoom levels past the view that fits a whole stay, following the marker
-const DOT_REACH = 0.7; // how far from the middle of the safe area the marker may drift, 1 is its edge
+const DOT_REACH = 0.9; // how far from the middle of the safe area the marker may drift, 1 is its edge
 const ARRIVAL_SEC = 0.25; // rest on arrival while the camera moves in
 const CURVE_MIN_M = 300; // points closer than this already show the shape of the road
 const CURVE_STEPS = 8;
@@ -540,7 +540,7 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
     return stays.find((stay) => time >= stay.from && time < stay.to);
   });
   const boxes = grid.map((_, i) => {
-    const radius = Math.round(GRID_FPS * 0.9);
+    const radius = Math.round(GRID_FPS * 1.2);
     if (!stayAt[i]) return bounds(around(grid, i, radius));
     return bounds(around(grid, i, radius).filter((_p, k) => stayAt[Math.max(0, i - radius) + k] === stayAt[i]));
   });
@@ -557,22 +557,24 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
   const smoothRadius = Math.round(GRID_FPS * 0.35);
   const xs = smooth(boxes.map((b) => (b.minX + b.maxX) / 2), smoothRadius);
   const ys = smooth(boxes.map((b) => (b.minY + b.maxY) / 2), smoothRadius);
-  // Move in on a place only as the marker gets there, or it would be left behind at the edge.
+  // The camera glides and the zoom keeps the marker in view. Following a marker that darts back and
+  // forth would shake the picture.
+  const inView = held.map((zoom, i) => {
+    const [dx, dy] = [xs[i] - grid[i].x, ys[i] - grid[i].y].map((d) => (2 * Math.abs(d)) / DOT_REACH);
+    return fit({ minX: 0, maxX: dx, minY: 0, maxY: dy }, safeJourney, zoom);
+  });
   const zooms = smooth(
-    held.map((zoom, i) => {
-      const [dx, dy] = [Math.abs(xs[i] - grid[i].x), Math.abs(ys[i] - grid[i].y)];
-      return fit({ minX: 0, maxX: dx, minY: 0, maxY: dy }, safeJourney, zoom);
-    }),
+    inView.map((_, i) => Math.min(...around(inView, i, Math.round(GRID_FPS * 0.2)))),
     smoothRadius
   );
   const path = grid.map((dot, i) => {
     const world = TILE * 2 ** zooms[i];
-    const reachX = (DOT_REACH * (width / 2 - safeJourney.side)) / world;
-    const reachY = (DOT_REACH * (safeJourney.bottom - safeJourney.top)) / 2 / world;
-    // tanh nears the limit gradually, where a clamp would jerk the camera.
+    const halfX = (width / 2 - safeJourney.side) / world;
+    const halfY = (safeJourney.bottom - safeJourney.top) / 2 / world;
+    // Smoothing the zoom can still let the marker slip out for a moment.
     return toCamera(
-      dot.x + reachX * Math.tanh((xs[i] - dot.x) / reachX),
-      dot.y + reachY * Math.tanh((ys[i] - dot.y) / reachY),
+      clamp(xs[i], dot.x - halfX, dot.x + halfX),
+      clamp(ys[i], dot.y - halfY, dot.y + halfY),
       zooms[i],
       safeJourney
     );

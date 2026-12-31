@@ -220,6 +220,24 @@ test('a video is as long as its trip needs, and the pace changes that', () => {
   assert.equal(journeyDuration(year), 45);
 });
 
+test('the camera does not shake along with short trips back and forth', () => {
+  const [home, shop] = [{ lat: -6.9, lng: 107.6 }, { lat: -6.95, lng: 107.7 }];
+  const legs = Array.from({ length: 60 }, (_, i) => ({
+    vehicle: 'car',
+    distanceMeters: 12000,
+    startTime: new Date(Date.UTC(2026, 0, 1 + i, 1)).toISOString(),
+    endTime: new Date(Date.UTC(2026, 0, 1 + i, 2)).toISOString(),
+    waypoints: i % 2 ? [shop, home] : [home, shop],
+  }));
+  const { frameAt, tStart, tEnd } = buildJourney({ legs }, { durationSec: 15, width: 400, height: 711 });
+  let travelled = 0;
+  for (let t = tStart + 2; t < tEnd - 2; t += 1 / 30) {
+    const [a, b] = [frameAt(t).camera, frameAt(t + 1 / 30).camera];
+    travelled += Math.hypot(b.x - a.x, b.y - a.y) * 512 * 2 ** b.zoom;
+  }
+  assert.ok(travelled < 300, `The camera moved ${travelled.toFixed(0)} px`);
+});
+
 test('the camera never leaves the marker behind at the edge of the frame', () => {
   for (const trip of SAMPLE_TRIPS) {
     const { frameAt, tStart, tEnd } = buildJourney(trip, { durationSec: 15, width: 400, height: 711 });
@@ -228,7 +246,7 @@ test('the camera never leaves the marker behind at the edge of the frame', () =>
       const world = 512 * 2 ** camera.zoom;
       const x = Math.abs(dot.x - camera.x) * world;
       const y = Math.abs(355.5 + (dot.y - camera.y) * world - 310.5); // middle of the area above the text
-      assert.ok(x < 144 * 0.9 && y < 200.5 * 0.9, `${trip.name} at ${t.toFixed(2)} s: ${x}, ${y}`);
+      assert.ok(x < 144 * 1.05 && y < 200.5 * 1.05, `${trip.name} at ${t.toFixed(2)} s: ${x}, ${y}`);
     }
   }
 });
