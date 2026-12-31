@@ -125,10 +125,6 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   trailCanvas.width = width;
   trailCanvas.height = height;
   const trailCtx = trailCanvas.getContext('2d', CPU_CANVAS);
-  const bloomCanvas = document.createElement('canvas');
-  bloomCanvas.width = Math.ceil(w / 4);
-  bloomCanvas.height = Math.ceil(h / 4);
-  const bloomCtx = bloomCanvas.getContext('2d', CPU_CANVAS);
 
   function strokePath(ctx, points, toScreen) {
     ctx.beginPath();
@@ -143,18 +139,19 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
   /** The bright middle of a neon line. */
   function strokeCore(ctx, points, toScreen) {
     if (!glow) return;
-    const { lineWidth, strokeStyle } = ctx;
+    const { lineWidth, strokeStyle, lineCap } = ctx;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
     ctx.lineWidth = lineWidth * 0.35;
+    ctx.lineCap = 'butt'; // round ends of neighbouring runs would overlap into beads
     strokePath(ctx, points, toScreen);
-    Object.assign(ctx, { lineWidth, strokeStyle });
+    Object.assign(ctx, { lineWidth, strokeStyle, lineCap });
   }
 
   /** Wide faint strokes under a line. Canvas shadows look alike but made the export 3x slower. */
   function strokeHalo(ctx, points, toScreen, alpha) {
     if (!glow) return;
     const { lineWidth } = ctx;
-    for (const [width, strength] of [[16, 0.18], [9, 0.38]]) {
+    for (const [width, strength] of [[19, 0.1], [13, 0.17], [8, 0.36]]) {
       ctx.lineWidth = width;
       ctx.globalAlpha = alpha * strength;
       strokePath(ctx, points, toScreen);
@@ -183,14 +180,23 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.globalAlpha = 1;
   }
 
-  /** The trail shrunk and stretched back is a soft light around it that fades with it. */
-  function drawBloom(ctx) {
-    bloomCtx.clearRect(0, 0, bloomCanvas.width, bloomCanvas.height);
-    bloomCtx.drawImage(trailCanvas, 0, 0, bloomCanvas.width, bloomCanvas.height);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.drawImage(bloomCanvas, 0, 0, w, h);
-    ctx.drawImage(bloomCanvas, 0, 0, w, h);
-    ctx.globalCompositeOperation = 'source-over';
+  /** Light around the trail. Ever shorter pieces up to the marker add up, so it fades without seams. */
+  function drawTrailHalo(ctx, points, now, toScreen, alpha) {
+    const layers = 6;
+    Object.assign(ctx, { lineCap: 'round', lineJoin: 'round' });
+    for (let start = 0; start < points.length - 1; ) {
+      const color = colorOf(points[start + 1]);
+      let end = start + 1;
+      while (end < points.length - 1 && colorOf(points[end + 1]) === color) end += 1;
+      ctx.strokeStyle = color;
+      for (let k = layers; k > 0; k -= 1) {
+        const from = now - (journey.trailSec * k) / layers;
+        const piece = points.slice(start, end + 1).filter((p) => p.t >= from);
+        if (piece.length > 1) strokeHalo(ctx, piece, toScreen, alpha / layers);
+      }
+      start = end;
+    }
+    ctx.globalAlpha = 1;
   }
 
   function drawTrail(ctx, trail, now, toScreen, alpha) {
@@ -217,6 +223,8 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       }
       points.push(p);
     });
+    if (glow) drawTrailHalo(ctx, points, now, toScreen, alpha);
+    const cores = [];
     const bandOf = (p) => Math.ceil(clamp01(1 - (now - p.t) / journey.trailSec) * TRAIL_BANDS);
     for (let start = 0; start < points.length - 1; ) {
       const band = bandOf(points[start + 1]);
@@ -238,11 +246,15 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       trailCtx.globalCompositeOperation = 'source-over';
       trailCtx.globalAlpha = opacity;
       strokePath(trailCtx, run, toScreen);
-      strokeCore(trailCtx, run, toScreen);
+      cores.push([run, trailCtx.lineWidth, opacity]);
       start = end;
     }
+    // Last, or the end of each run would cover the core of the one before.
+    for (const [run, lineWidth, globalAlpha] of cores) {
+      Object.assign(trailCtx, { lineWidth, globalAlpha });
+      strokeCore(trailCtx, run, toScreen);
+    }
     ctx.globalAlpha = alpha;
-    if (glow) drawBloom(ctx);
     ctx.drawImage(trailCanvas, 0, 0, w, h);
     ctx.globalAlpha = 1;
   }

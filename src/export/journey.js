@@ -11,13 +11,15 @@ const DAY_MS = 24 * HOUR_MS;
 const HIDE_CELL_DEG = 0.02;
 const HIDE_RADIUS_M = 2500; // reaches past the corner of a cell, 1.6 km from its middle
 const STAY_SHARE = 0.65; // most of the travel time that new destinations may take together
-const STAY_MIN_SEC = 1.6; // shorter than this and the zoom-in has no time to land
-const STAY_AVERAGE_SEC = 2.4; // sets how many destinations fit, and leaves time to move around in them
+const STAY_MIN_SEC = 0.8; // shorter than this and the zoom-in has no time to land
+const STAY_AVERAGE_SEC = 2; // sets how many destinations fit, and leaves time to move around in them
 const STAY_LEG_MAX_SEC = 4; // most a stay may grow for each trip around the destination
 const STAY_STEP_M = 25; // detail kept around a destination
 const STAY_CLOSER = 1.4; // zoom levels past the view that fits a whole stay, following the marker
 const DOT_REACH = 0.7; // how far from the middle of the safe area the marker may drift, 1 is its edge
-const ARRIVAL_SEC = 0.6; // rest on arrival while the camera moves in
+const ARRIVAL_SEC = 0.25; // rest on arrival while the camera moves in
+const CURVE_MIN_M = 300; // points closer than this already show the shape of the road
+const CURVE_STEPS = 8;
 const HOP_ENOUGH_SEC = 3; // with few destinations, travel beyond this is better spent there
 const HOP_MIN_SEC = 1; // travel between two stays, so the camera can pull back and move in again
 
@@ -127,6 +129,45 @@ export function hideFrequentPlaces(trip, history = trip) {
   };
 }
 
+/**
+ * Google often leaves kilometres between two points, which looks like a ruler line up close. This
+ * bends the way between them (a centripetal Catmull-Rom spline) and still passes through every one.
+ */
+function curveThrough(path, fractions) {
+  const out = { path: [path[0]], fractions: [fractions[0]] };
+  for (let i = 1; i < path.length; i += 1) {
+    const [a, b] = [path[i - 1], path[i]];
+    const meters = haversineMeters(a, b);
+    if (meters > CURVE_MIN_M && Math.abs(a.lng - b.lng) < 180) {
+      const span = Math.sqrt(meters);
+      // Speed at a point, from the points on both sides of it.
+      const tangent = (before, at, after, key) => {
+        const s0 = before ? Math.sqrt(haversineMeters(before, at)) : 0;
+        const s1 = after ? Math.sqrt(haversineMeters(at, after)) : 0;
+        if (!s0 || !s1 || Math.abs(before.lng - after.lng) > 180) return (b[key] - a[key]) / span;
+        return (at[key] - before[key]) / s0 - (after[key] - before[key]) / (s0 + s1) + (after[key] - at[key]) / s1;
+      };
+      const [lat, lng] = ['lat', 'lng'].map((key) => {
+        const from = tangent(path[i - 2], a, b, key) * span;
+        const to = tangent(a, b, path[i + 1], key) * span;
+        return (t) =>
+          (2 * t ** 3 - 3 * t ** 2 + 1) * a[key] + (t ** 3 - 2 * t ** 2 + t) * from +
+          (3 * t ** 2 - 2 * t ** 3) * b[key] + (t ** 3 - t ** 2) * to;
+      });
+      const bend = haversineMeters({ lat: lat(0.5), lng: lng(0.5) }, { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 });
+      const steps = bend > meters * 0.01 ? CURVE_STEPS : 1;
+      for (let k = 1; k < steps; k += 1) {
+        const t = k / steps;
+        out.path.push({ lat: lat(t), lng: lng(t) });
+        out.fractions.push(lerp(fractions[i - 1], fractions[i], t));
+      }
+    }
+    out.path.push(b);
+    out.fractions.push(fractions[i]);
+  }
+  return out;
+}
+
 /** Measures each leg and lowers its pacing weight every time the same two places are linked again. */
 function planLegs(trip) {
   const legs = [...(trip?.legs || [])]
@@ -137,10 +178,10 @@ function planLegs(trip) {
         leg.vehicle
       );
       const startMs = Date.parse(leg.startTime);
+      const fractions = cumulativeDistances.map((d) => (distanceMeters > 0 ? d / distanceMeters : 1));
       return {
-        path,
+        ...(leg.vehicle === 'plane' || !path.length ? { path, fractions } : curveThrough(path, fractions)),
         waypoints: leg.waypoints,
-        fractions: cumulativeDistances.map((d) => (distanceMeters > 0 ? d / distanceMeters : 1)),
         vehicle: leg.vehicle,
         meters: Number.isFinite(leg.distanceMeters) ? leg.distanceMeters : distanceMeters,
         startMs,
@@ -394,6 +435,12 @@ function layOutTrack(trip, tStart, tEnd) {
     0
   );
   return { nodes, moves, stays, meters, newPlaces: newPlaces.length, farthestMeters };
+}
+
+/** Seconds a video of this trip takes: the more there is to see, the longer. `pace` 1 is normal, 2 twice as fast. */
+export function journeyDuration(trip, pace = 1) {
+  const { newPlaces } = layOutTrack(trip, 0, 30);
+  return Math.round(clamp(8 + 2.5 * newPlaces + 0.1 * trip.legs.length, 10, 45) / pace);
 }
 
 /**

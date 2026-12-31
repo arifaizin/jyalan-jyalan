@@ -8,10 +8,16 @@ import {
   renderAndRecordTripVideo,
   showCanvasMessage,
 } from '../export/videoExporter.js';
-import { defaultJourneyTitle, hideFrequentPlaces } from '../export/journey.js';
+import { defaultJourneyTitle, hideFrequentPlaces, journeyDuration } from '../export/journey.js';
 import { TESTER_PROMO, createPayment, hasPro, isPaymentDone, tripLicenseKey } from '../export/license.js';
 import { isInAppBrowser } from './inAppBrowser.js';
 import { escapeHtml } from './playbackHud.js';
+
+const PACES = {
+  santai: { label: 'Santai', pace: 0.75 },
+  sedang: { label: 'Sedang', pace: 1 },
+  cepat: { label: 'Cepat', pace: 1.5 },
+};
 
 function formatRupiah(amount) {
   return `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
@@ -291,8 +297,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     // Studio playback behind the dialog starves the preview and the export on long trips.
     store.setPlayback({ isPlaying: false });
 
-    // A long recap has more destinations than 30 seconds can show up close.
-    const isRecap = Date.parse(trip.legs[trip.legs.length - 1].endTime) - Date.parse(trip.legs[0].startTime) > 60 * 86400000;
+    const durations = Object.fromEntries(Object.entries(PACES).map(([id, { pace }]) => [id, journeyDuration(trip, pace)]));
 
     let licenseKey = null;
     let paid = TESTER_PROMO;
@@ -339,8 +344,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
             </label>
 
             <div class="dialog-tabs" role="tablist" aria-label="Pengaturan">
-              <button type="button" role="tab" id="tab-ukuran" aria-controls="panel-ukuran" data-tab="ukuran" data-video-only>Ukuran</button>
               <button type="button" role="tab" id="tab-gaya" aria-controls="panel-gaya" data-tab="gaya">Gaya</button>
+              <button type="button" role="tab" id="tab-ukuran" aria-controls="panel-ukuran" data-tab="ukuran" data-video-only>Ukuran</button>
               <button type="button" role="tab" id="tab-privasi" aria-controls="panel-privasi" data-tab="privasi">Privasi</button>
             </div>
 
@@ -355,11 +360,11 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
               </div>
               <div class="dialog-fields">
                 <label class="dialog-field">
-                  <span>Durasi</span>
-                  <select id="export-duration">
-                    <option value="15">15 detik</option>
-                    <option value="30" ${isRecap ? '' : 'selected'}>30 detik</option>
-                    <option value="60" ${isRecap ? 'selected' : ''}>60 detik</option>
+                  <span>Tempo</span>
+                  <select id="export-pace">
+                    ${Object.entries(PACES)
+                      .map(([id, { label }]) => `<option value="${id}" ${id === 'sedang' ? 'selected' : ''}>${label} (${durations[id]} detik)</option>`)
+                      .join('')}
                   </select>
                 </label>
                 <label class="dialog-field">
@@ -478,7 +483,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     let selectedRatio = '9:16';
     let view = 'video'; // or 'poster'
-    let tab = 'ukuran'; // or 'gaya', 'privasi'
+    let tab = 'gaya'; // or 'ukuran', 'privasi'
     let mapStyle = 'klasik'; // or 'tiket', 'satelit'
     let photo = null;
     let posterRequest = 0;
@@ -511,7 +516,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         aspectRatio: selectedRatio,
         quality: free ? 'free' : modalHost.querySelector('#export-quality').value,
         fps: free ? 30 : Number(modalHost.querySelector('#export-fps').value),
-        durationSec: Number(modalHost.querySelector('#export-duration').value),
+        durationSec: durations[modalHost.querySelector('#export-pace').value],
         sound: modalHost.querySelector('#export-sound').checked,
         watermark: free,
         licenseKey,
@@ -779,7 +784,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       }
       applyLook();
     });
-    modalHost.querySelector('#export-duration')?.addEventListener('change', rebuildPreview);
+    modalHost.querySelector('#export-pace').addEventListener('change', rebuildPreview);
     modalHost.querySelector('#export-title')?.addEventListener('change', rebuildPreview);
     modalHost.querySelector('#export-privacy').addEventListener('change', rebuildPreview);
     modalHost.querySelector('#export-cities').addEventListener('change', rebuildPreview);
@@ -837,7 +842,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       });
     });
 
-    // Only changed fields are kept: the default title and duration depend on the chosen period.
+    // Only changed fields are kept: the default title depends on the chosen period.
     const fields = [...card.querySelectorAll('.export-panel :is(select, input:not([type="file"]))')];
     const valueOf = (el) => (el.type === 'checkbox' ? el.checked : el.value);
     const defaults = fields.map(valueOf);

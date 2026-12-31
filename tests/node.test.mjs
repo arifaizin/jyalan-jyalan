@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPayments, isLicenseKey } from '../netlify/lib/payments.mjs';
-import { buildJourney } from '../src/export/journey.js';
+import { buildJourney, journeyDuration } from '../src/export/journey.js';
+import { haversineMeters } from '../src/map/geoMath.js';
 import { createTripStore } from '../src/state/tripStore.js';
 import { chromeIntentUrl, isInAppBrowser } from '../src/ui/inAppBrowser.js';
 import { legsOnThisDay } from '../src/ui/storyPickerModal.js';
@@ -197,6 +198,26 @@ test('a video of a single flight keeps moving', () => {
   };
   const { stays, tStart, tEnd } = buildJourney({ legs: [flight] }, { durationSec: 15, width: 400, height: 711 });
   assert.ok(stays[0].from - tStart > (tEnd - tStart) / 2);
+});
+
+test('sparse points are joined by a curve that passes through all of them', () => {
+  const points = [[-6.9, 107.6], [-6.8, 107.7], [-6.8, 107.9], [-7, 108]].map(([lat, lng]) => ({ lat, lng }));
+  const leg = { vehicle: 'car', distanceMeters: 60000, startTime: '2025-06-10T02:00:00Z', endTime: '2025-06-10T03:00:00Z', waypoints: points };
+  const { nodes, totalMeters } = buildJourney({ legs: [leg] }, { durationSec: 15, width: 400, height: 711 });
+  const near = (p, meters) => nodes.some((n) => haversineMeters(p, { lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * n.y))) * 180) / Math.PI, lng: n.x * 360 - 180 }) < meters);
+  for (const p of points) assert.ok(near(p, 100), `Missed ${p.lat}, ${p.lng}`);
+  assert.ok(!near({ lat: -6.8, lng: 107.8 }, 300), 'The long middle part must bend');
+  assert.equal(totalMeters, 60000);
+  assert.ok(nodes.every((n, i) => !i || n.t >= nodes[i - 1].t));
+});
+
+test('a video is as long as its trip needs, and the pace changes that', () => {
+  const [trip] = SAMPLE_TRIPS;
+  const one = { legs: trip.legs.slice(0, 1) };
+  assert.ok(journeyDuration(one) < journeyDuration(trip));
+  assert.ok(journeyDuration(trip, 1.5) < journeyDuration(trip) && journeyDuration(trip) < journeyDuration(trip, 0.75));
+  const year = { legs: Array.from({ length: 200 }, () => trip.legs).flat() };
+  assert.equal(journeyDuration(year), 45);
 });
 
 test('the camera never leaves the marker behind at the edge of the frame', () => {
