@@ -6,6 +6,28 @@
 
 ---
 
+**Coba langsung: https://jyalan-jyalan.netlify.app**
+
+## Hasil
+
+<p align="center">
+  <a href="docs/images/video.mp4"><img src="docs/images/video.gif" width="260" alt="Video rekap perjalanan"></a>
+  <img src="docs/images/poster-klasik.jpg" width="260" alt="Poster gaya Klasik">
+  <img src="docs/images/poster-tiket.jpg" width="260" alt="Poster gaya Tiket">
+</p>
+
+Dibuat dari data contoh di aplikasi. [Versi MP4 dengan musik](docs/images/video.mp4).
+
+## Tampilan
+
+![Halaman depan](docs/images/landing.jpg)
+
+| Pilih perjalanan | Buat video atau poster |
+| --- | --- |
+| ![Pilih perjalanan](docs/images/picker.jpg) | ![Buat video atau poster](docs/images/dialog.jpg) |
+
+---
+
 ## Key Features
 
 - **100% Offline-Ready Vector Map + OpenStreetMap:** Built-in offline world coastlines & major cities canvas renderer (`#070B14` cockpit theme) with an online OpenStreetMap basemap (served by OpenFreeMap) that degrades gracefully when offline.
