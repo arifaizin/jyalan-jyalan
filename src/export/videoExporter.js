@@ -15,7 +15,7 @@ export const EXPORT_ASPECT_RATIOS = {
 };
 
 const VIDEO_BITRATE = { free: 5_000_000, '1080p': 10_000_000, '4k': 32_000_000 };
-const SITE = 'jyalan-jyalan.netlify.app';
+const SITE = 'https://jyalan-jyalan.netlify.app';
 const LOGICAL_SHORT_SIDE = 400;
 const TRAIL_BANDS = 24;
 // Frames are read back for encoding anyway, and drawing them on the GPU crashed Chrome on Intel.
@@ -516,6 +516,9 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
     ctx.fillText(basemap.attribution, w - 12, h - 10);
     if (dark) ctx.fillText(basemap.imageryCredit, w - 12, h - 19);
     ctx.textAlign = 'left';
+    // The link stays on every video and poster, Pro too.
+    ctx.font = `700 9px ${BODY_FONT}`;
+    ctx.fillText(SITE, 12, h - 10);
     if (watermark) {
       fitFont(ctx, SITE, 800, 22, titleFont, w - 48);
       ctx.fillStyle = dark ? 'rgba(255, 255, 255, 0.55)' : 'rgba(20, 33, 61, 0.32)';
@@ -648,9 +651,6 @@ async function createJourneyRenderer({ trip, title, durationSec, watermark, widt
       drawPosterFacts(ctx, 590 + down);
       drawCities(ctx, lines, 636 + down);
       drawCredits(ctx);
-      ctx.font = `700 9px ${BODY_FONT}`;
-      ctx.fillStyle = basemap.imageryCredit ? '#FFFFFF' : SLATE;
-      ctx.fillText(SITE, 12, h - 10);
     },
     setLook(next) {
       look = next;
