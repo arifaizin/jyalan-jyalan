@@ -6,6 +6,7 @@ import { buildJourney } from '../src/export/journey.js';
 import { createTripStore } from '../src/state/tripStore.js';
 import { chromeIntentUrl, isInAppBrowser } from '../src/ui/inAppBrowser.js';
 import { legsOnThisDay } from '../src/ui/storyPickerModal.js';
+import { SAMPLE_TRIPS } from '../src/data/sampleTrips.js';
 import { runParserTests } from './parserTests.js';
 
 const ALICE = 'a'.repeat(64);
@@ -196,6 +197,19 @@ test('a video of a single flight keeps moving', () => {
   };
   const { stays, tStart, tEnd } = buildJourney({ legs: [flight] }, { durationSec: 15, width: 400, height: 711 });
   assert.ok(stays[0].from - tStart > (tEnd - tStart) / 2);
+});
+
+test('the camera never leaves the marker behind at the edge of the frame', () => {
+  for (const trip of SAMPLE_TRIPS) {
+    const { frameAt, tStart, tEnd } = buildJourney(trip, { durationSec: 15, width: 400, height: 711 });
+    for (let t = tStart; t <= tEnd; t += 1 / 30) {
+      const { camera, dot } = frameAt(t);
+      const world = 512 * 2 ** camera.zoom;
+      const x = Math.abs(dot.x - camera.x) * world;
+      const y = Math.abs(355.5 + (dot.y - camera.y) * world - 310.5); // middle of the area above the text
+      assert.ok(x < 144 * 0.9 && y < 200.5 * 0.9, `${trip.name} at ${t.toFixed(2)} s: ${x}, ${y}`);
+    }
+  }
 });
 
 test('licence keys are SHA-256 hex only', () => {

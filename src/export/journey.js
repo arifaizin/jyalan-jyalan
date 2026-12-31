@@ -16,6 +16,7 @@ const STAY_AVERAGE_SEC = 2.4; // sets how many destinations fit, and leaves time
 const STAY_LEG_MAX_SEC = 4; // most a stay may grow for each trip around the destination
 const STAY_STEP_M = 25; // detail kept around a destination
 const STAY_CLOSER = 1.4; // zoom levels past the view that fits a whole stay, following the marker
+const DOT_REACH = 0.7; // how far from the middle of the safe area the marker may drift, 1 is its edge
 const ARRIVAL_SEC = 0.6; // rest on arrival while the camera moves in
 const HOP_ENOUGH_SEC = 3; // with few destinations, travel beyond this is better spent there
 const HOP_MIN_SEC = 1; // travel between two stays, so the camera can pull back and move in again
@@ -507,16 +508,24 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
     stayAt[i] ? zoom : Math.min(...around(rawZoom, i, Math.round(GRID_FPS * 1.2)))
   );
   const smoothRadius = Math.round(GRID_FPS * 0.35);
-  const zooms = smooth(held, smoothRadius);
   const xs = smooth(boxes.map((b) => (b.minX + b.maxX) / 2), smoothRadius);
   const ys = smooth(boxes.map((b) => (b.minY + b.maxY) / 2), smoothRadius);
+  // Move in on a place only as the marker gets there, or it would be left behind at the edge.
+  const zooms = smooth(
+    held.map((zoom, i) => {
+      const [dx, dy] = [Math.abs(xs[i] - grid[i].x), Math.abs(ys[i] - grid[i].y)];
+      return fit({ minX: 0, maxX: dx, minY: 0, maxY: dy }, safeJourney, zoom);
+    }),
+    smoothRadius
+  );
   const path = grid.map((dot, i) => {
     const world = TILE * 2 ** zooms[i];
-    const halfX = (width / 2 - safeJourney.side) / world;
-    const halfY = (safeJourney.bottom - safeJourney.top) / 2 / world;
+    const reachX = (DOT_REACH * (width / 2 - safeJourney.side)) / world;
+    const reachY = (DOT_REACH * (safeJourney.bottom - safeJourney.top)) / 2 / world;
+    // tanh nears the limit gradually, where a clamp would jerk the camera.
     return toCamera(
-      clamp(xs[i], dot.x - halfX, dot.x + halfX),
-      clamp(ys[i], dot.y - halfY, dot.y + halfY),
+      dot.x + reachX * Math.tanh((xs[i] - dot.x) / reachX),
+      dot.y + reachY * Math.tanh((ys[i] - dot.y) / reachY),
       zooms[i],
       safeJourney
     );
