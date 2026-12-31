@@ -14,6 +14,7 @@ import { createTimelinePanel } from './ui/timelinePanel.js';
 import { createImportAndStatsModal } from './ui/importAndStats.js';
 import { createExportVideoModal } from './ui/exportModal.js';
 import { createStoryPickerModal } from './ui/storyPickerModal.js';
+import { chromeIntentUrl, isInAppBrowser } from './ui/inAppBrowser.js';
 
 function getLegBasePlaybackMs(leg, totalLegs = 1) {
   // Adaptive pacing so a full year (tens/hundreds of legs) plays smoothly in ~40-55s at 1x
@@ -92,6 +93,15 @@ async function bootstrap() {
   const editBannerEl = document.getElementById('map-edit-banner');
   const btnAddWpMode = document.getElementById('btn-add-wp-mode');
   const btnDoneMapEdit = document.getElementById('btn-done-map-edit');
+
+  if (isInAppBrowser()) {
+    document.getElementById('in-app-banner').classList.remove('hidden');
+    if (/Android/.test(navigator.userAgent)) {
+      const openChrome = document.getElementById('in-app-open-chrome');
+      openChrome.href = chromeIntentUrl(window.location);
+      openChrome.classList.remove('hidden');
+    }
+  }
 
   const store = createTripStore();
 
@@ -557,7 +567,7 @@ async function bootstrap() {
       }
     }
 
-    if (isTyping || !modalBackdropEl.classList.contains('hidden')) return;
+    if (isTyping || !modalBackdropEl.classList.contains('hidden') || !exportModalHostEl.classList.contains('hidden')) return;
 
     if (e.code === 'Space') {
       e.preventDefault();

@@ -10,6 +10,7 @@ import {
 } from '../export/videoExporter.js';
 import { defaultJourneyTitle, hideFrequentPlaces } from '../export/journey.js';
 import { TESTER_PROMO, createPayment, hasPro, isPaymentDone, tripLicenseKey } from '../export/license.js';
+import { isInAppBrowser } from './inAppBrowser.js';
 import { escapeHtml } from './playbackHud.js';
 
 function formatRupiah(amount) {
@@ -84,6 +85,9 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
   let pollTimer = null;
   let abortCtrl = null;
   let previewPlayer = null;
+  let resultUrl = null;
+  let saveSettings = null; // set while the dialog is open
+  let settings = null; // choices from the last time the dialog was open, for the same file
 
   function stopPreview() {
     if (previewPlayer) {
@@ -104,8 +108,16 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     stopPreview();
   }
 
+  function clearResult() {
+    if (resultUrl) URL.revokeObjectURL(resultUrl);
+    resultUrl = null;
+  }
+
   function closeModal() {
+    saveSettings?.();
+    saveSettings = null;
     stopTimers();
+    clearResult();
     modalHost.classList.add('hidden');
     modalHost.innerHTML = '';
   }
@@ -121,6 +133,17 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
+  async function shareFile(data) {
+    try {
+      await navigator.share(data);
+      return true;
+    } catch (err) {
+      if (err?.name !== 'AbortError') showToast('Gagal dibagikan. Coba unduh dulu.', 'error');
+      return false;
+    }
+  }
+
+  /** Resolves to the finished video, or null when it failed or was cancelled. */
   async function startVideoRender(options) {
     const { aspectRatio, quality } = options;
     track('export_mulai', exportKind('video', options));
@@ -133,27 +156,28 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     if (statusBox) statusBox.classList.remove('hidden');
     if (actionArea) actionArea.classList.add('hidden');
+    if (barFill) barFill.style.width = '0%';
 
     abortCtrl = new AbortController();
+    const { signal } = abortCtrl;
     try {
       const result = await renderAndRecordTripVideo({
         ...options,
         mirrorCanvas: previewCanvas,
-        signal: abortCtrl.signal,
+        signal,
         onProgress: (p) => {
           const pct = Math.round(p * 100);
           if (barFill) barFill.style.width = `${pct}%`;
           if (statusLabel) statusLabel.textContent = `Merender video ${aspectRatio} (${quality})... ${pct}%`;
         },
       });
-      triggerDownload(result.blob, result.filename);
+      if (signal.aborted) return null; // closed while the file was being finished
       track('export_selesai', exportKind('video', options));
-      const note = options.sound && !result.hasSound ? ' (tanpa suara: browser ini tidak mendukung encoder audio)' : '';
-      showToast(`Video berhasil di-export: ${result.filename}${note}`, 'success');
-      closeModal();
+      return result;
     } catch (err) {
-      if (err?.name === 'AbortError') return;
-      showToast(err?.message || 'Gagal merender video', 'error');
+      if (err?.name !== 'AbortError') showToast(err?.message || 'Gagal merender video', 'error');
+      return null;
+    } finally {
       if (statusBox) statusBox.classList.add('hidden');
       if (actionArea) actionArea.classList.remove('hidden');
     }
@@ -280,6 +304,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
           <div class="export-preview-pane">
             <div class="preview-canvas-wrap">
               <canvas id="export-live-preview"></canvas>
+              <video id="export-result-video" controls playsinline></video>
             </div>
             <div class="preview-links">
               <button type="button" id="btn-toggle-preview-play" data-video-only class="dialog-chip">⏸ Pause</button>
@@ -293,6 +318,14 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
             <div class="dialog-head">
               <h3>Jadikan kenangan</h3>
               <button type="button" class="dialog-close" id="btn-close-export" aria-label="Tutup">✕</button>
+            </div>
+
+            <div class="export-result">
+              <h3>Video siap</h3>
+              <p id="export-result-note" role="status"></p>
+              <button type="button" id="btn-result-share" class="dialog-cta">Simpan / Bagikan</button>
+              <button type="button" id="btn-result-download" class="dialog-cta">Unduh video</button>
+              <button type="button" id="btn-result-edit" class="dialog-chip">Ubah &amp; buat lagi</button>
             </div>
 
             <div class="choice-row" role="group" aria-label="Jenis hasil">
@@ -450,6 +483,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     let photo = null;
     let posterRequest = 0;
     let posterFile = null; // made with the preview: sharing must start right after the tap
+    const card = modalHost.querySelector('.export-modal-card');
     const ratioBtns = modalHost.querySelectorAll('[data-ratio]');
     const viewBtns = modalHost.querySelectorAll('[data-view]');
     const styleBtns = modalHost.querySelectorAll('[data-style]');
@@ -527,12 +561,47 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         showToast('Browser ini belum bisa berbagi langsung. Poster diunduh, tinggal kamu kirim.', 'success');
         return;
       }
-      try {
-        await navigator.share(data);
-        track('export_selesai', kind);
-      } catch (err) {
-        if (err?.name !== 'AbortError') showToast('Poster gagal dibagikan. Coba unduh dulu.', 'error');
+      if (await shareFile(data)) track('export_selesai', kind);
+    }
+
+    async function exportVideo(options) {
+      const result = await startVideoRender(options);
+      if (!result) return;
+      const inApp = isInAppBrowser();
+      const file = new File([result.blob], result.filename, { type: result.blob.type.split(';')[0] });
+      const canShare = Boolean(navigator.canShare?.({ files: [file] }));
+      const btnResultShare = modalHost.querySelector('#btn-result-share');
+      const btnResultDownload = modalHost.querySelector('#btn-result-download');
+      const video = modalHost.querySelector('#export-result-video');
+
+      clearResult();
+      resultUrl = URL.createObjectURL(file);
+      video.poster = previewCanvas.toDataURL('image/jpeg');
+      video.src = resultUrl;
+      btnResultShare.classList.toggle('hidden', !canShare);
+      btnResultShare.onclick = () => shareFile({ files: [file] });
+      btnResultDownload.onclick = () => triggerDownload(file, file.name);
+
+      let note = 'Unduhan dimulai otomatis. Kalau filenya tidak muncul, pakai tombol di bawah.';
+      if (inApp) {
+        note = `Browser di dalam aplikasi sering memblokir unduhan. ${canShare ? 'Pakai Simpan / Bagikan. ' : ''}Kalau filenya tidak muncul, buka situs ini di Chrome atau Safari, lalu unggah file yang sama.`;
       }
+      if (options.sound && !result.hasSound) note += ' Video ini tanpa suara karena browser tidak mendukung encoder audio.';
+      modalHost.querySelector('#export-result-note').textContent = note;
+      card.classList.add('has-result');
+      (canShare ? btnResultShare : btnResultDownload).focus();
+      // An unhandled download can replace the page in a web view, and the video with it.
+      if (!inApp) triggerDownload(file, file.name);
+    }
+
+    function editAgain() {
+      const video = modalHost.querySelector('#export-result-video');
+      video.removeAttribute('src');
+      video.load();
+      clearResult();
+      card.classList.remove('has-result');
+      rebuildPreview();
+      btnStart.focus();
     }
 
     async function downloadPoster(options) {
@@ -646,13 +715,17 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       else previewPlayer?.setLook(readOptions().look);
     }
 
+    function selectRatio(ratio) {
+      selectedRatio = ratio;
+      ratioBtns.forEach((b) => {
+        b.classList.toggle('active', b.dataset.ratio === ratio);
+        b.setAttribute('aria-pressed', String(b.dataset.ratio === ratio));
+      });
+    }
+
     ratioBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
-        ratioBtns.forEach((b) => {
-          b.classList.toggle('active', b === btn);
-          b.setAttribute('aria-pressed', String(b === btn));
-        });
-        selectedRatio = btn.dataset.ratio || '9:16';
+        selectRatio(btn.dataset.ratio);
         rebuildPreview();
       });
     });
@@ -732,7 +805,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     modalHost.querySelector('#btn-close-export')?.addEventListener('click', closeModal);
     modalHost.querySelector('#export-modal-backdrop')?.addEventListener('click', (e) => {
-      if (e.target.id === 'export-modal-backdrop') closeModal();
+      // A stray tap must not throw away a finished video.
+      if (e.target.id === 'export-modal-backdrop' && !card.classList.contains('has-result')) closeModal();
     });
     modalHost.querySelector('#btn-qris-cancel')?.addEventListener('click', () => {
       if (pollTimer) {
@@ -744,7 +818,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     });
 
     btnShare.addEventListener('click', sharePoster);
-    btnFree.addEventListener('click', () => startVideoRender(readOptions({ free: true })));
+    modalHost.querySelector('#btn-result-edit').addEventListener('click', editAgain);
+    btnFree.addEventListener('click', () => exportVideo(readOptions({ free: true })));
     btnStart.addEventListener('click', () => {
       const options = readOptions();
       if (view === 'poster') {
@@ -752,15 +827,33 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         return;
       }
       if (paid) {
-        startVideoRender(options);
+        exportVideo(options);
         return;
       }
       openQrisPaymentFlow(licenseKey, () => {
         paid = true;
         syncPayment();
-        startVideoRender(options);
+        exportVideo(options);
       });
     });
+
+    // Only changed fields are kept: the default title and duration depend on the chosen period.
+    const fields = [...card.querySelectorAll('.export-panel :is(select, input:not([type="file"]))')];
+    const valueOf = (el) => (el.type === 'checkbox' ? el.checked : el.value);
+    const defaults = fields.map(valueOf);
+    const file = trip.licenseKey || trip.id;
+    if (settings?.file === file) {
+      ({ view, tab, mapStyle, photo } = settings);
+      selectRatio(settings.ratio);
+      for (const [id, value] of settings.changed) {
+        const el = modalHost.querySelector(`#${id}`);
+        el[el.type === 'checkbox' ? 'checked' : 'value'] = value;
+      }
+    }
+    saveSettings = () => {
+      const changed = fields.filter((el, i) => valueOf(el) !== defaults[i]).map((el) => [el.id, valueOf(el)]);
+      settings = { file, view, tab, mapStyle, photo, ratio: selectedRatio, changed };
+    };
 
     syncDialog();
     checkPayment();

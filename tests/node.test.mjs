@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPayments, isLicenseKey } from '../netlify/lib/payments.mjs';
+import { chromeIntentUrl, isInAppBrowser } from '../src/ui/inAppBrowser.js';
 import { runParserTests } from './parserTests.js';
 
 const ALICE = 'a'.repeat(64);
@@ -140,6 +141,20 @@ test('Midtrans being down is an error, not a free unlock or a lost payment', asy
   await payments.createOrder(ALICE);
   const broken = createPayments({ ...options, request: async () => new Response('oops', { status: 500 }) });
   await assert.rejects(broken.isPro(ALICE));
+});
+
+test('in-app browsers are told apart from real ones', () => {
+  const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 8';
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  assert.ok(isInAppBrowser(`${android}; wv) AppleWebKit/537.36 Version/4.0 Chrome/140.0.0.0 Mobile Safari/537.36`));
+  assert.ok(isInAppBrowser(`${iphone} Mobile/22A3354 Barcelona 400.0`));
+  assert.ok(isInAppBrowser(`${iphone} Mobile/22A3354 Instagram 400.0`));
+  assert.ok(!isInAppBrowser(`${android}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36`));
+  assert.ok(!isInAppBrowser(`${iphone} Version/18.0 Mobile/15E148 Safari/604.1`));
+  assert.equal(
+    chromeIntentUrl(new URL('https://example.com/a?b=1')),
+    'intent://example.com/a?b=1#Intent;scheme=https;package=com.android.chrome;end'
+  );
 });
 
 test('licence keys are SHA-256 hex only', () => {

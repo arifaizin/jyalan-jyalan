@@ -1574,12 +1574,26 @@ select {
   background: #c9d1f3;
 }
 
-#export-live-preview {
+#export-live-preview,
+#export-result-video {
   display: block;
   max-width: 100%;
   max-height: min(560px, 66dvh);
   border-radius: 16px;
   box-shadow: 0 14px 34px rgba(22, 34, 90, 0.25);
+}
+
+/* After a render the finished video takes the place of the preview and the settings. */
+.export-modal-card:not(.has-result) :is(#export-result-video, .export-result),
+.export-modal-card.has-result :is(#export-live-preview, .preview-links),
+.export-modal-card.has-result .export-panel > :not(.dialog-head, .export-result) {
+  display: none;
+}
+
+.export-result {
+  display: grid;
+  gap: 12px;
+  margin-block: auto;
 }
 
 .preview-links {
@@ -1846,7 +1860,8 @@ select {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  #export-live-preview {
+  #export-live-preview,
+  #export-result-video {
     max-height: 46dvh;
   }
 }
@@ -2037,6 +2052,36 @@ select {
 .landing-view :is(a, button, [tabindex]):focus-visible {
   outline: 3px solid var(--brand-sun);
   outline-offset: 3px;
+}
+
+.in-app-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 16px;
+  padding: 12px 20px;
+  background: var(--brand-sun);
+  color: var(--brand-ink);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.in-app-banner p {
+  flex: 0 1 640px;
+}
+
+.in-app-banner a {
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--brand-ink);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.landing-view .in-app-banner a:focus-visible {
+  outline-color: var(--brand-ink);
 }
 
 .lp-container {

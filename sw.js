@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v19';
+const CACHE_VERSION = 'jyalan-jyalan-v20';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
@@ -36,6 +36,7 @@ const APP_SHELL_ASSETS = [
   './src/ui/playbackHud.js',
   './src/ui/importAndStats.js',
   './src/ui/exportModal.js',
+  './src/ui/inAppBrowser.js',
   './src/ui/storyPickerModal.js',
   './src/export/videoExporter.js',
   './src/export/journey.js',
