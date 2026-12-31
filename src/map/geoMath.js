@@ -5,6 +5,7 @@
 const EARTH_RADIUS_M = 6371000;
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
+const FLIGHT_BOW = 0.18; // height of a flight arc as a share of its length
 
 const DEFAULT_SPEED_KMH = {
   plane: 820,
@@ -165,8 +166,28 @@ export function interpolateGeodesic(a, b, t) {
 }
 
 /**
+ * Point at t in [0, 1] on a flight arc that always bows towards the top of the map. A great circle
+ * looks straight near the equator, so this curve is for show and says nothing about distance.
+ */
+function interpolateFlightArc(a, b, t) {
+  const mercatorY = (lat) => Math.asinh(Math.tan(lat * DEG_TO_RAD));
+  const y0 = mercatorY(a.lat);
+  const dy = mercatorY(b.lat) - y0;
+  let dLng = b.lng - a.lng;
+  dLng -= 360 * Math.round(dLng / 360); // the short way across the antimeridian
+  const dx = dLng * DEG_TO_RAD;
+  const bow = FLIGHT_BOW * 4 * t * (1 - t) * (dx < 0 ? -1 : 1);
+  const lng = a.lng + (dx * t - dy * bow) * RAD_TO_DEG;
+  return {
+    lat: Math.atan(Math.sinh(y0 + dy * t + dx * bow)) * RAD_TO_DEG,
+    lng: lng - 360 * Math.round(lng / 360),
+  };
+}
+
+/**
  * Computes total distance, cumulative distance array, and rendered path for a leg.
- * Flights ('plane') and long ferry segments are densified along smooth great-circle arcs.
+ * Flights ('plane') are drawn as bowed arcs, but their distances stay those of the great circle.
+ * Long ferry segments are densified along great circles.
  */
 export function computeLegMetrics(waypoints = [], vehicle = 'car') {
   const valid = (Array.isArray(waypoints) ? waypoints : [])
@@ -195,6 +216,8 @@ export function computeLegMetrics(waypoints = [], vehicle = 'car') {
   }
 
   const renderedPath = [];
+  const cumulativeDistances = [0];
+  let total = 0;
   const isFlight = vehicle === 'plane';
   const isGeodesicCandidate = isFlight || vehicle === 'ferry';
 
@@ -221,7 +244,8 @@ export function computeLegMetrics(waypoints = [], vehicle = 'car') {
       );
       for (let s = 1; s < steps; s++) {
         const frac = s / steps;
-        const pt = interpolateGeodesic(p0, p1, frac);
+        const pt = (isFlight ? interpolateFlightArc : interpolateGeodesic)(p0, p1, frac);
+        cumulativeDistances.push(total + segDist * frac);
         renderedPath.push({
           lat: pt.lat,
           lng: pt.lng,
@@ -232,15 +256,8 @@ export function computeLegMetrics(waypoints = [], vehicle = 'car') {
     }
 
     renderedPath.push(p1);
-  }
-
-  const cumulativeDistances = new Array(renderedPath.length);
-  cumulativeDistances[0] = 0;
-  let total = 0;
-
-  for (let i = 1; i < renderedPath.length; i++) {
-    total += haversineMeters(renderedPath[i - 1], renderedPath[i]);
-    cumulativeDistances[i] = total;
+    total += segDist;
+    cumulativeDistances.push(total);
   }
 
   return {

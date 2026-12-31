@@ -1326,12 +1326,17 @@ export class FlightyMapCanvas {
     let bestSegIdx = pts.length - 1;
     let bestDistSq = Infinity;
     for (let i = 0; i < pts.length - 1; i++) {
-      const a = this.latLngToScreen(pts[i].lat, pts[i].lng);
-      const b = this.latLngToScreen(pts[i + 1].lat, pts[i + 1].lng);
-      const { distSq } = distToSegmentSq(sx, sy, a.x, a.y, b.x, b.y);
-      if (distSq < bestDistSq) {
-        bestDistSq = distSq;
-        bestSegIdx = i;
+      // Measured to the line as drawn, because a flight bows far away from its waypoints.
+      const drawn = computeLegMetrics([pts[i], pts[i + 1]], leg.vehicle).renderedPath.map((p) =>
+        this.latLngToScreen(p.lat, p.lng)
+      );
+      for (let j = 0; j < drawn.length - 1; j++) {
+        const [a, b] = [drawn[j], drawn[j + 1]];
+        const { distSq } = distToSegmentSq(sx, sy, a.x, a.y, b.x, b.y);
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestSegIdx = i;
+        }
       }
     }
 

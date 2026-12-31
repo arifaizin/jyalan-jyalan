@@ -138,6 +138,7 @@ function planLegs(trip) {
       const startMs = Date.parse(leg.startTime);
       return {
         path,
+        waypoints: leg.waypoints,
         fractions: cumulativeDistances.map((d) => (distanceMeters > 0 ? d / distanceMeters : 1)),
         vehicle: leg.vehicle,
         meters: Number.isFinite(leg.distanceMeters) ? leg.distanceMeters : distanceMeters,
@@ -387,7 +388,7 @@ function layOutTrack(trip, tStart, tEnd) {
   }
   const start = legs[0].path[0];
   const farthestMeters = legs.reduce(
-    (max, { path }) => path.reduce((m, p) => Math.max(m, haversineMeters(start, p)), max),
+    (max, { waypoints }) => waypoints.reduce((m, p) => Math.max(m, haversineMeters(start, p)), max),
     0
   );
   return { nodes, moves, stays, meters, newPlaces: newPlaces.length, farthestMeters };

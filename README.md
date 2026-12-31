@@ -44,7 +44,7 @@ Dibuat dari data contoh di aplikasi. [Versi MP4 dengan musik](docs/images/video.
   - Google Takeout **`Records.json`** (`locations[]` raw GPS points segmented automatically by time gaps and speed/activity changes)
   - Re-importable **Jyalan-Jyalan JSON**, plus basic **GeoJSON** & **GPX** support
 - **Automatic Vehicle Classification & Manual Override:** Classifies `plane`, `train`, `subway`, `bus`, `car`, `motorcycle`, `ferry`, `bicycle`, and `walk` from Google activity tags and kinematic speed/distance heuristics—while letting you override any leg in one click.
-- **Flighty-Style Playback & Telemetry HUD:** Smooth `requestAnimationFrame` animation with geodesic great-circle flight arcs, rotated vector vehicle icons, progressive trails, playback speeds (`0.5x` to `60x`), trip-wide color-coded scrubber, and live speed/distance/ETA telemetry.
+- **Flighty-Style Playback & Telemetry HUD:** Smooth `requestAnimationFrame` animation with curved flight arcs, rotated vector vehicle icons, progressive trails, playback speeds (`0.5x` to `60x`), trip-wide color-coded scrubber, and live speed/distance/ETA telemetry.
 - **Interactive Route & Leg Editor:** Edit titles, origin/destination names, timestamps, notes, vehicle type; drag waypoints directly on the map or click to add/delete waypoints; split or merge legs; undo edits; and persist all changes locally (`localStorage`).
 - **Passport Stats & JSON Export:** View distance and duration breakdowns per vehicle mode, longest leg, fastest segment, and export edited trips as portable JSON.
 
@@ -95,7 +95,7 @@ http://localhost:8080/
 
 ## Editing Vehicles & Waypoints
 
-- **Change Vehicle Type:** Select any leg in the Timeline drawer and click one of the 9 quick-edit vehicle pills (`Plane`, `Train`, `Subway`, `Bus`, `Car`, `Motorcycle`, `Ferry`, `Bicycle`, `Walk`). The route styling (geodesic arc vs ground path) and animated marker update immediately.
+- **Change Vehicle Type:** Select any leg in the Timeline drawer and click one of the 9 quick-edit vehicle pills (`Plane`, `Train`, `Subway`, `Bus`, `Car`, `Motorcycle`, `Ferry`, `Bicycle`, `Walk`). The route styling (curved arc vs ground path) and animated marker update immediately.
 - **Edit Waypoints on Map:** Open a leg in the **Leg Editor** and toggle **Edit Route on Map**.
   - **Drag** any waypoint handle directly on the map canvas to reshape the route.
   - Enable **Add Point Mode** and click anywhere on the map to append a waypoint.

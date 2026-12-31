@@ -13,6 +13,7 @@ import {
   SAMPLE_GOOGLE_TAKEOUT_JSON,
 } from '../src/data/sampleTrips.js';
 import { buildJourney, defaultJourneyTitle, findOutings, hideFrequentPlaces } from '../src/export/journey.js';
+import { computeLegMetrics, haversineMeters } from '../src/map/geoMath.js';
 
 function assert(condition, message) {
   if (!condition) {
@@ -350,6 +351,20 @@ export async function runParserTests() {
         assert(oneWay.join() === '0,1,2', `One-way trip by destination, got ${oneWay}`);
         const single = groupsOf(malaysia());
         assert(single[0] !== single[1] && single[1] === single[2], `Single outing by destination, got ${single}`);
+      },
+    },
+    {
+      name: 'Flights bow upwards both ways without changing the distance',
+      fn: async () => {
+        const [jakarta, makassar] = [{ lat: -6.13, lng: 106.66 }, { lat: -5.06, lng: 119.55 }];
+        const direct = haversineMeters(jakarta, makassar);
+        for (const ends of [[jakarta, makassar], [makassar, jakarta]]) {
+          const { renderedPath, cumulativeDistances, distanceMeters } = computeLegMetrics(ends, 'plane');
+          assert(Math.max(...renderedPath.map((p) => p.lat)) > -4, 'The arc must rise above both cities');
+          assert(Math.abs(distanceMeters - direct) < 1, `Expected ${direct} m, got ${distanceMeters}`);
+          assert(cumulativeDistances.length === renderedPath.length, 'One distance per point');
+          assert(cumulativeDistances.every((d, i) => !i || d > cumulativeDistances[i - 1]), 'Distances must rise');
+        }
       },
     },
     {

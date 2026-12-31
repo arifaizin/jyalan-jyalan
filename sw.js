@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'jyalan-jyalan-v20';
+const CACHE_VERSION = 'jyalan-jyalan-v21';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
 
