@@ -18,6 +18,13 @@
 
 Dibuat dari data contoh di aplikasi. [Versi MP4 dengan musik](docs/images/video.mp4).
 
+## Tiga gaya
+
+| Klasik (gratis) | Tiket (Pro) | Satelit (Pro) |
+| :---: | :---: | :---: |
+| ![Gaya Klasik](docs/images/style-klasik.jpg) | ![Gaya Tiket](docs/images/style-tiket.jpg) | ![Gaya Satelit](docs/images/style-satelit.jpg) |
+| Penanda titik, satu warna | Penanda kendaraan, warna per perjalanan | Penanda foto, garis menyala |
+
 ## Tampilan
 
 ![Halaman depan](docs/images/landing.jpg)
