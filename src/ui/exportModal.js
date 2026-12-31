@@ -9,7 +9,7 @@ import {
   showCanvasMessage,
 } from '../export/videoExporter.js';
 import { defaultJourneyTitle, hideFrequentPlaces } from '../export/journey.js';
-import { createPayment, hasPro, isPaymentDone, tripLicenseKey } from '../export/license.js';
+import { TESTER_PROMO, createPayment, hasPro, isPaymentDone, tripLicenseKey } from '../export/license.js';
 import { escapeHtml } from './playbackHud.js';
 
 function formatRupiah(amount) {
@@ -271,7 +271,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     const isRecap = Date.parse(trip.legs[trip.legs.length - 1].endTime) - Date.parse(trip.legs[0].startTime) > 60 * 86400000;
 
     let licenseKey = null;
-    let paid = false;
+    let paid = TESTER_PROMO;
     let checkingPayment = true;
 
     modalHost.innerHTML = `
@@ -604,8 +604,13 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     }
 
     function syncPayment() {
-      modalHost.querySelector('#pro-price').textContent = paid ? 'Pro aktif' : formatRupiah(EXPORT_PRICE_IDR);
-      modalHost.querySelector('#pro-note').textContent = paid ? 'File ini sudah dibayar' : 'Sekali bayar untuk file ini';
+      if (TESTER_PROMO) {
+        modalHost.querySelector('#pro-price').innerHTML = `Rp 0 <s>${formatRupiah(EXPORT_PRICE_IDR)}</s>`;
+        modalHost.querySelector('#pro-note').textContent = 'Promo masa tester';
+      } else {
+        modalHost.querySelector('#pro-price').textContent = paid ? 'Pro aktif' : formatRupiah(EXPORT_PRICE_IDR);
+        modalHost.querySelector('#pro-note').textContent = paid ? 'File ini sudah dibayar' : 'Sekali bayar untuk file ini';
+      }
       btnFree.classList.toggle('hidden', view === 'poster' || paid);
       btnStart.disabled = view === 'video' && checkingPayment;
       if (view === 'poster') btnStart.textContent = 'Unduh PNG';
@@ -624,7 +629,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       }
       checkingPayment = false;
       if (!btnStart.isConnected) return;
-      if (paid && view === 'poster') syncDialog();
+      if (paid && !TESTER_PROMO && view === 'poster') syncDialog();
       else syncPayment();
     }
 

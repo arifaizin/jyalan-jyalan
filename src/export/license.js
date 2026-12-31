@@ -1,3 +1,6 @@
+/** Pro is free for everyone while testers try the site. */
+export const TESTER_PROMO = true;
+
 const SAMPLE_BYTES = 256 * 1024;
 
 const isLocalhost = () => ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname);
@@ -36,6 +39,7 @@ async function call(path, options) {
 
 /** Asks the server, every time. Nothing in the browser can answer this question. */
 export async function hasPro(licenseKey) {
+  if (TESTER_PROMO) return true;
   if (!localOnly) {
     const data = await call(`/api/pro?key=${licenseKey}`);
     if (data) return data.pro === true;

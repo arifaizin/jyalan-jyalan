@@ -1743,6 +1743,13 @@ select {
   font-weight: 800;
 }
 
+#pro-price s {
+  margin-left: 4px;
+  color: #c3cefb;
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+
 .pay-bar small {
   color: #c3cefb;
   font-size: 0.76rem;
