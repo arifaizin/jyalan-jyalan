@@ -267,6 +267,9 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     // Studio playback behind the dialog starves the preview and the export on long trips.
     store.setPlayback({ isPlaying: false });
 
+    // A long recap has more destinations than 30 seconds can show up close.
+    const isRecap = Date.parse(trip.legs[trip.legs.length - 1].endTime) - Date.parse(trip.legs[0].startTime) > 60 * 86400000;
+
     let licenseKey = null;
     let paid = false;
     let checkingPayment = true;
@@ -421,8 +424,8 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                   <span>Durasi</span>
                   <select id="export-duration" class="select-control">
                     <option value="15">15 detik</option>
-                    <option value="30" selected>30 detik</option>
-                    <option value="60">60 detik</option>
+                    <option value="30" ${isRecap ? '' : 'selected'}>30 detik</option>
+                    <option value="60" ${isRecap ? 'selected' : ''}>60 detik</option>
                   </select>
                 </label>
               </div>

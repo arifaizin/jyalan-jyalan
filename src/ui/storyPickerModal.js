@@ -19,6 +19,14 @@ function formatMonthYear(year, monthIdx) {
   return new Date(year, monthIdx, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
 }
 
+/** "Jalan-Jalan 7–12 Nov 2026". Either date may be missing. */
+function customTitle(start, end) {
+  const format = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  const [from, to] = [start, end].map((day) => day && new Date(`${day}T00:00:00`));
+  if (from && to) return `Jalan-Jalan ${from < to ? format.formatRange(from, to) : format.format(from)}`;
+  return from ? `Jalan-Jalan Sejak ${format.format(from)}` : `Jalan-Jalan Sampai ${format.format(to)}`;
+}
+
 function formatDateInput(ms) {
   if (!Number.isFinite(ms)) return '';
   const d = new Date(ms);
@@ -489,7 +497,13 @@ export function createStoryPickerModal({ modalHost }) {
         if (showCustomDates && (customStart || customEnd)) {
           close();
           onConfirm?.(
-            { year: 'all', startDate: customStart, endDate: customEnd, eventLegId: 'all' }
+            {
+              year: 'all',
+              startDate: customStart,
+              endDate: customEnd,
+              eventLegId: 'all',
+              title: customTitle(customStart, customEnd),
+            }
           );
           return;
         }

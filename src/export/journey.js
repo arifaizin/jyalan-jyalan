@@ -14,6 +14,8 @@ const STAY_SHARE = 0.65; // most of the travel time that new destinations may ta
 const STAY_MIN_SEC = 1.6; // shorter than this and the zoom-in has no time to land
 const STAY_AVERAGE_SEC = 2.4; // sets how many destinations fit, and leaves time to move around in them
 const STAY_LEG_MAX_SEC = 4; // most a stay may grow for each trip around the destination
+const STAY_STEP_M = 25; // detail kept around a destination
+const STAY_CLOSER = 1.4; // zoom levels past the view that fits a whole stay, following the marker
 const ARRIVAL_SEC = 0.6; // rest on arrival while the camera moves in
 const HOP_ENOUGH_SEC = 3; // with few destinations, travel beyond this is better spent there
 const HOP_MIN_SEC = 1; // travel between two stays, so the camera can pull back and move in again
@@ -382,7 +384,7 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
     const last = nodes[nodes.length - 1];
     // Stays are seen from closer by, and their edges must not drift.
     const isEdge = n.stay !== last?.stay || n.stay !== raw[i + 1]?.stay;
-    const step = n.stay ? minStep / 8 : minStep;
+    const step = n.stay ? Math.min(minStep, STAY_STEP_M / EARTH_CIRCUMFERENCE_M) : minStep;
     if (!last || isEdge || i === raw.length - 1 || Math.hypot(n.x - last.x, n.y - last.y) >= step) {
       nodes.push(n);
     }
@@ -451,12 +453,17 @@ export function buildJourney(trip, { durationSec, width, height, overviewArea })
     const time = tStart + ((tEnd - tStart) * i) / (count - 1);
     return stays.find((stay) => time >= stay.from && time < stay.to);
   });
-  const boxes = grid.map(
-    (_, i) => stayAt[i]?.box ?? bounds(around(grid, i, Math.round(GRID_FPS * 0.9)))
-  );
-  const rawZoom = boxes.map((b, i) =>
-    fit(b, safeJourney, Math.min(14.5, overviewZoom + (stayAt[i] ? 7 : 4.5)))
-  );
+  const boxes = grid.map((_, i) => {
+    const radius = Math.round(GRID_FPS * 0.9);
+    if (!stayAt[i]) return bounds(around(grid, i, radius));
+    return bounds(around(grid, i, radius).filter((_p, k) => stayAt[Math.max(0, i - radius) + k] === stayAt[i]));
+  });
+  const rawZoom = boxes.map((b, i) => {
+    const stay = stayAt[i];
+    if (!stay) return fit(b, safeJourney, Math.min(14.5, overviewZoom + 4.5));
+    const whole = fit(stay.box, safeJourney, Math.min(14.5, overviewZoom + 8));
+    return fit(b, safeJourney, Math.min(14.5, overviewZoom + 8, whole + STAY_CLOSER));
+  });
   // Hold the widest zoom needed within 1.2 s, then ease between holds.
   const held = rawZoom.map((zoom, i) =>
     stayAt[i] ? zoom : Math.min(...around(rawZoom, i, Math.round(GRID_FPS * 1.2)))
