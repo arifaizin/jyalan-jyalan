@@ -13,8 +13,8 @@ export function paymentHandler(run) {
       const payments = createPayments({
         store: getStore({ name: 'pro-payments', consistency: 'strong' }),
         serverKey: env('MIDTRANS_SERVER_KEY'),
-        isProduction: env('MIDTRANS_IS_PRODUCTION') === 'true',
-        ipaymu: va && apiKey ? { va, apiKey, isProduction: env('IPAYMU_IS_PRODUCTION') === 'true' } : undefined,
+        isProduction: env('MIDTRANS_IS_PRODUCTION')?.toLowerCase() === 'true',
+        ipaymu: va && apiKey ? { va, apiKey, isProduction: env('IPAYMU_IS_PRODUCTION')?.toLowerCase() === 'true' } : undefined,
       });
       return await run({ req, url: new URL(req.url), payments, reply });
     } catch (err) {
