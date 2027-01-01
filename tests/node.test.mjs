@@ -1,5 +1,6 @@
 // Run with `npm test`. The browser runs parserTests.js directly; the payment rules only exist here.
 import assert from 'node:assert/strict';
+import { createHash, createHmac } from 'node:crypto';
 import test from 'node:test';
 import { createPayments, isLicenseKey } from '../netlify/lib/payments.mjs';
 import { buildJourney, journeyDuration } from '../src/export/journey.js';
@@ -146,6 +147,79 @@ test('Midtrans being down is an error, not a free unlock or a lost payment', asy
   await payments.createOrder(ALICE);
   const broken = createPayments({ ...options, request: async () => new Response('oops', { status: 500 }) });
   await assert.rejects(broken.isPro(ALICE));
+});
+
+/** Stand-in for the iPaymu endpoints, with the response shapes from its API collection. */
+function fakeIpaymu() {
+  const orders = {};
+  const calls = [];
+  const request = async (url, { body, headers }) => {
+    const sent = JSON.parse(body);
+    calls.push({ url, headers, body });
+    if (url.endsWith('/payment')) {
+      const TransactionId = 1000 + calls.length;
+      orders[TransactionId] = { TransactionId, ReferenceId: sent.referenceId, Amount: sent.price[0], Status: 0 };
+      return Response.json({ Status: 200, Data: { SessionID: 'x', Url: 'https://payment.ipaymu.com/#/x' } });
+    }
+    return Response.json({ Status: 200, Data: orders[sent.transactionId] });
+  };
+  const set = (id, change) => Object.assign(Object.values(orders).find((o) => o.ReferenceId === id), change);
+  const idOf = (id) => String(Object.values(orders).find((o) => o.ReferenceId === id).TransactionId);
+  return { request, calls, set, idOf };
+}
+
+function liveIpaymu() {
+  const gateway = fakeIpaymu();
+  const store = memoryStore();
+  const now = () => Date.parse('2026-12-30T00:00:00Z');
+  const ipaymu = { va: '123', apiKey: 'secret', isProduction: true };
+  return { gateway, store, payments: createPayments({ store, ipaymu, request: gateway.request, now }) };
+}
+
+test('iPaymu: a signed order unlocks when paid in full and locks after a refund', async () => {
+  const { gateway, payments } = liveIpaymu();
+  const order = await payments.createOrder(ALICE);
+  assert.equal(order.gateway, 'iPaymu');
+  assert.equal(order.pay_url, 'https://payment.ipaymu.com/#/x');
+  const { url, headers, body } = gateway.calls[0];
+  assert.equal(url, 'https://my.ipaymu.com/api/v2/payment');
+  const hash = createHash('sha256').update(body).digest('hex');
+  assert.equal(headers.signature, createHmac('sha256', 'secret').update(`POST:123:${hash}:secret`).digest('hex'));
+  assert.equal(headers.timestamp, '20261230070000');
+
+  assert.equal(await payments.settle(order.id), false); // nothing heard from iPaymu yet
+  const transactionId = gateway.idOf(order.id);
+  for (const bad of [{ Status: 0 }, { Status: -2 }, { Status: 5 }, { Status: 1, Amount: 1 }]) {
+    gateway.set(order.id, bad);
+    assert.equal(await payments.settle(order.id, { transactionId }), false, JSON.stringify(bad));
+  }
+  gateway.set(order.id, { Status: 6, Amount: 10000 });
+  assert.equal(await payments.isPro(ALICE), true);
+  assert.equal(await payments.isPro(BOB), false);
+  gateway.set(order.id, { Status: 3 });
+  await payments.settle(order.id);
+  assert.equal(await payments.isPro(ALICE), false);
+});
+
+test('iPaymu: a notification that names the transaction of another order unlocks nothing', async () => {
+  const { gateway, payments } = liveIpaymu();
+  const paid = await payments.createOrder(ALICE);
+  const unpaid = await payments.createOrder(BOB);
+  gateway.set(paid.id, { Status: 1 });
+  assert.equal(await payments.settle(unpaid.id, { transactionId: gateway.idOf(paid.id) }), false);
+  assert.equal(await payments.isPro(BOB), false);
+});
+
+test('switching from iPaymu to Midtrans keeps unlocks and does not reuse the iPaymu code', async () => {
+  const { gateway, store, payments } = liveIpaymu();
+  const paid = await payments.createOrder(ALICE);
+  gateway.set(paid.id, { Status: 1 });
+  assert.equal(await payments.settle(paid.id, { transactionId: gateway.idOf(paid.id) }), true);
+  await payments.createOrder(BOB);
+
+  const back = live({ store, now: () => Date.parse('2026-12-30T00:01:00Z') }).payments;
+  assert.equal(await back.isPro(ALICE), true);
+  assert.equal((await back.createOrder(BOB)).gateway, 'Midtrans');
 });
 
 test('in-app browsers are told apart from real ones', () => {

@@ -197,9 +197,11 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
 
     actionArea.classList.add('hidden');
     qrisPanel.classList.remove('hidden');
+    const payLink = modalHost.querySelector('#btn-qris-pay');
     btnSimulate.classList.add('hidden');
+    payLink.classList.add('hidden');
     modalHost.querySelector('#qris-svg-box').innerHTML = '';
-    qrStatusText.textContent = 'Membuat kode QRIS Rp 10.000...';
+    qrStatusText.textContent = 'Menyiapkan pembayaran Rp 10.000...';
 
     let order;
     try {
@@ -233,6 +235,9 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
     const qrBox = modalHost.querySelector('#qris-svg-box');
     if (order.qr_string) {
       qrBox.innerHTML = renderQrSvg(order.qr_string);
+    } else if (order.pay_url) {
+      payLink.href = order.pay_url;
+      payLink.classList.remove('hidden');
     } else {
       const image = new Image();
       image.alt = 'Kode QRIS';
@@ -240,7 +245,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
       qrBox.replaceChildren(image);
     }
     modalHost.querySelector('#qris-mode-badge').textContent =
-      { live: 'QRIS via Midtrans', sandbox: 'Midtrans mode tes' }[order.mode] || 'Mode demo';
+      { live: `QRIS via ${order.gateway}`, sandbox: `${order.gateway} mode tes` }[order.mode] || 'Mode demo';
     modalHost.querySelector('#qris-order-id').textContent = `Nomor pesanan: ${order.id}`;
     const btnDownload = modalHost.querySelector('#btn-qris-download');
     btnDownload.classList.toggle('hidden', !order.qr_string);
@@ -250,7 +255,9 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
         showToast('QRIS tersimpan. Di aplikasi pembayaran, pilih scan lalu ambil gambar dari galeri.', 'success');
       }, 'image/png');
     track('qris_tampil', { mode: order.mode });
-    qrStatusText.textContent = 'Scan dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking. Bayar dari HP yang sama? Unduh QRIS, lalu pilih dari galeri di aplikasi pembayaran.';
+    qrStatusText.textContent = order.pay_url
+      ? 'Halaman pembayaran iPaymu terbuka di tab baru. Biarkan tab ini terbuka: Pro aktif di sini setelah pembayaran diterima.'
+      : 'Scan dengan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking. Bayar dari HP yang sama? Unduh QRIS, lalu pilih dari galeri di aplikasi pembayaran.';
 
     const paidMessage = 'Pembayaran QRIS Rp 10.000 berhasil!';
     if (order.mode === 'sandbox' && order.qr_image) {
@@ -432,7 +439,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
             <div id="qris-payment-panel" class="qris-panel hidden">
               <div class="qris-header">
                 <span class="qris-badge">QRIS</span>
-                <span id="qris-mode-badge" class="qris-mode-pill">QRIS via Midtrans</span>
+                <span id="qris-mode-badge" class="qris-mode-pill">QRIS</span>
                 <strong class="qris-amount">${formatRupiah(EXPORT_PRICE_IDR)}</strong>
               </div>
               <div id="qris-svg-box" class="qris-svg-box"></div>
@@ -445,6 +452,7 @@ export function createExportVideoModal({ modalHost, store, showToast, onChangeSt
                 <a href="./syarat-ketentuan.html#pengembalian-dana" target="_blank" rel="noopener">kebijakan pengembalian dana</a>.
               </p>
               <div class="qris-btn-row">
+                <a id="btn-qris-pay" class="dialog-cta hidden" target="_blank" rel="noopener">Bayar di iPaymu</a>
                 <button type="button" id="btn-qris-simulate" class="dialog-cta hidden"></button>
                 <button type="button" id="btn-qris-download" class="dialog-chip">Unduh QRIS</button>
                 <button type="button" id="btn-qris-cancel" class="dialog-chip">Batal</button>

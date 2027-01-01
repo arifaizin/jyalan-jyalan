@@ -7,10 +7,14 @@ export function paymentHandler(run) {
     const reply = (body, status = 200) =>
       Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
     try {
+      const env = (name) => Netlify.env.get(name)?.trim();
+      const va = env('IPAYMU_VA');
+      const apiKey = env('IPAYMU_API_KEY');
       const payments = createPayments({
         store: getStore({ name: 'pro-payments', consistency: 'strong' }),
-        serverKey: Netlify.env.get('MIDTRANS_SERVER_KEY')?.trim(),
-        isProduction: Netlify.env.get('MIDTRANS_IS_PRODUCTION')?.trim() === 'true',
+        serverKey: env('MIDTRANS_SERVER_KEY'),
+        isProduction: env('MIDTRANS_IS_PRODUCTION') === 'true',
+        ipaymu: va && apiKey ? { va, apiKey, isProduction: env('IPAYMU_IS_PRODUCTION') === 'true' } : undefined,
       });
       return await run({ req, url: new URL(req.url), payments, reply });
     } catch (err) {
