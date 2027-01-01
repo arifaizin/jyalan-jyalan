@@ -35,6 +35,22 @@ Dibuat dari data contoh di aplikasi. [Versi MP4 dengan musik](docs/images/video.
 
 ---
 
+## Pengalaman membuat
+
+Jyalan-Jyalan berawal pada 7 Desember 2026 sebagai pemutar riwayat perjalanan bergaya Flighty. Di akhir bulan arahnya berubah. Studio yang penuh pengaturan ternyata lambat untuk perjalanan panjang, dan banyak pengaturannya tidak ikut ke video. Jadi sekarang setelah mengunggah file, pengguna langsung melihat preview videonya.
+
+**File Google yang besar.** Proses membaca JSON terasa lama, padahal aplikasi sejenis bisa cepat dengan file yang sama. Parsing lalu dipindahkan ke Web Worker, dan titik rutenya diindeks per hari.
+
+**Tempo video.** Ini yang paling sering diulang. Awalnya durasi mengikuti jarak, jadi penerbangan menghabiskan hampir seluruh video dan kota tujuan lewat begitu saja. Setelah dibalik, ada bagian kota yang malah terlalu lambat. Sekarang tiap penerbangan dibatasi, kota tujuan mendapat porsi terbesar, dan pengguna cukup memilih Santai, Sedang, atau Cepat.
+
+**Gerakan kamera.** Kamera yang mengikuti penanda di setiap frame bikin gambar bergetar saat rutenya bolak-balik. Solusinya, kamera bergerak sendiri dengan halus dan sedikit menjauh supaya penanda tetap terlihat.
+
+**Kejutan di HP.** Saat dibuka dari browser bawaan Threads, hasil unduhan tidak muncul. Sekarang video tetap tampil setelah selesai, dan ada ajakan membuka situs di Chrome atau Safari. Orang yang membayar dari HP yang sama juga tidak bisa memindai layarnya sendiri, jadi kode QRIS dibuat bisa diunduh.
+
+Project ini dikerjakan bersama AI coding agent. Saya mencoba hasilnya, menunjukkan bagian yang terasa kurang pas, lalu mengulanginya sampai enak ditonton.
+
+---
+
 ## Key Features
 
 - **100% Offline-Ready Vector Map + OpenStreetMap:** Built-in offline world coastlines & major cities canvas renderer (`#070B14` cockpit theme) with an online OpenStreetMap basemap (served by OpenFreeMap) that degrades gracefully when offline.
